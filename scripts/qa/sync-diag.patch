@@ -1,0 +1,82 @@
+diff --git a/GeneralsMD/Code/GameEngine/Source/GameLogic/System/GameLogic.cpp b/GeneralsMD/Code/GameEngine/Source/GameLogic/System/GameLogic.cpp
+index d869ddbc7..bc14f4de8 100644
+--- a/GeneralsMD/Code/GameEngine/Source/GameLogic/System/GameLogic.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/GameLogic/System/GameLogic.cpp
+@@ -87,6 +87,7 @@ int GeneralsXBrowserShouldHoldMatch(void);
+ #include "Common/WellKnownKeys.h"
+ #include "Common/Xfer.h"
+ #include "Common/XferCRC.h"
++#include "GameLogic/Module/PhysicsUpdate.h"
+ #include "Common/XferDeepCRC.h"
+ #include "Common/LocalFileSystem.h"
+ #include "Common/GameSpyMiscPreferences.h"
+@@ -4284,6 +4285,47 @@ void GameLogic::update()
+ 		TheTerrainLogic->UPDATE();
+ 	}
+ 
++	// GXDIAG temporary: watched objects every frame in a window.
++	if (TheGlobalData->m_aiTrace)
++	{
++		static const char *watchFrom = getenv("GX_WATCH_FROM");
++		static const char *watchIds = getenv("GX_WATCH_IDS");
++		if (watchFrom && watchIds && (UnsignedInt)atoi(watchFrom) <= m_frame && m_frame <= (UnsignedInt)atoi(watchFrom) + 120)
++		{
++			for (Object *o = m_objList; o; o = o->getNextObject())
++			{
++				char key[16];
++				snprintf(key, sizeof(key), ",%d,", int(o->getID()));
++				const Coord3D *wp = o->getPosition();
++				const Bool inArea = watchIds[0] == '@' && sqr(wp->x - 1520.0f) + sqr(wp->y - 505.0f) < sqr(400.0f);
++				if (!inArea && !strstr(watchIds, key))
++					continue;
++				XferCRC one;
++				one.open("one");
++				one.xferSnapshot(o);
++				one.close();
++				const Coord3D *p = o->getPosition();
++				const AIUpdateInterface *ai = o->getAI();
++				const Object *victim = ai ? ai->getCurrentVictim() : nullptr;
++				const BodyModuleInterface *body = o->getBodyModule();
++				printf("GX_WATCH %u %d %08X pos %.4f %.4f %.4f ori %.5f hp %.3f victim %d state %d status %s\n", m_frame, int(o->getID()), one.getCRC(),
++				       p->x, p->y, p->z, o->getOrientation(), body ? body->getHealth() : -1.0f, victim ? int(victim->getID()) : 0,
++				       ai ? int(ai->getAIStateType()) : -1,
++				       o->getStatusBits().toHexString().str());
++				if (ai && !inArea)
++				{
++					const Coord3D *goal = ai->getGoalPosition();
++					const PhysicsBehavior *phys = o->getPhysics();
++					const Coord3D *vel = phys ? phys->getVelocity() : nullptr;
++					printf("GX_WATCH2 %u %d goal %.4f %.4f %.4f goalobj %d vel %.5f %.5f %.5f path %d moving %d\n", m_frame, int(o->getID()),
++					       goal ? goal->x : 0.0f, goal ? goal->y : 0.0f, goal ? goal->z : 0.0f,
++					       const_cast<AIUpdateInterface *>(ai)->getGoalObject() ? int(const_cast<AIUpdateInterface *>(ai)->getGoalObject()->getID()) : 0,
++					       vel ? vel->x : 0.0f, vel ? vel->y : 0.0f, vel ? vel->z : 0.0f, ai->getPath() ? 1 : 0, int(ai->isMoving()));
++				}
++			}
++		}
++	}
++
+ 	// force CRC calculation, so we can keep a cache of the last N CRCs.  We do this right where the recorder
+ 	// would be getting the CRC anyway, so replays can get the CRCs from the exact instant in time as the original.
+ 	Bool isMPGameOrReplay = (TheRecorder && TheRecorder->isMultiplayer() && getGameMode() != GAME_SHELL && getGameMode() != GAME_NONE);
+@@ -4308,6 +4350,21 @@ void GameLogic::update()
+ 	if (generateForSolo || generateForMP)
+ 	{
+ 		m_CRC = getCRC( CRC_RECALC );
++		// GXDIAG temporary: logic CRC per check, and every object's CRC at one frame, to find a divergence.
++		if (TheGlobalData->m_aiTrace)
++		{
++			printf("GX_CRC %u %08X\n", m_frame, m_CRC);
++			static const char *objFrames = getenv("GX_CRC_OBJS");
++			if (objFrames && (UnsignedInt)atoi(objFrames) <= m_frame && m_frame <= (UnsignedInt)atoi(objFrames) + 300)
++				for (Object *o = m_objList; o; o = o->getNextObject())
++				{
++					XferCRC one;
++					one.open("one");
++					one.xferSnapshot(o);
++					one.close();
++					printf("GX_OCRC %u %d %08X %s\n", m_frame, int(o->getID()), one.getCRC(), o->getTemplate()->getName().str());
++				}
++		}
+ 
+ 		// TheSuperHackers @tweak Caball009 30/09/2026 Playback CRC is now separate from regular CRC,
+ 		// removing the need for the second parameter used to distinguish them. Older clients can still
