@@ -155,6 +155,7 @@ void AIPlayer::doForeignTech()
 				continue;
 			const ThingTemplate *best = nullptr;
 			Int bestRank = 0;
+			const Bool powerFirst = TheGameLogic->followsAIRules(AI_RULES_FOREIGN_POWER_FIRST);
 			for (Int i = 0; i < MAX_COMMANDS_PER_SET; ++i)
 			{
 				const CommandButton *button = set->getCommandButton(i);
@@ -164,19 +165,22 @@ void AIPlayer::doForeignTech()
 					continue;
 				Int own = 0;
 				m_player->countObjectsByThingTemplate(1, &s, TRUE, &own, FALSE);
-				// Janis: the later technology first. A Supply Center opens the War Factory, that the Strategy
-				// Center; base defenses are worth it only later, when the money is there.
+				// Janis: the later technology first. The army's own power plant opens its Supply Center, that the
+				// War Factory, that the Strategy Center; barracks and base defenses only later, when money is plentiful.
 				const Bool later = s->calcCostToBuild(m_player) + 2500 <= cash;
 				// The Air Force Supply Center is also a power plant: count it as supply.
 				const Bool supply = s->isKindOf(KINDOF_FS_SUPPLY_CENTER) || s->isKindOf(KINDOF_CASH_GENERATOR);
 				const Int rank = own ? 0 :
-				    s->isKindOf(KINDOF_FS_POWER) && !supply ? (wantPower ? 8 : 0) :
+				    s->isKindOf(KINDOF_FS_POWER) && !supply && wantPower ? 8 :
 				    s->isKindOf(KINDOF_FS_WARFACTORY) ? 7 :
 				    s->isKindOf(KINDOF_FS_STRATEGY_CENTER) || s->isKindOf(KINDOF_FS_TECHNOLOGY) ? 6 :
 				    supply ? 5 :
-				    s->isKindOf(KINDOF_FS_AIRFIELD) ? 4 :
-				    s->isKindOf(KINDOF_FS_BARRACKS) ? 3 :	// often what the Supply Center needs first
-				    s->isKindOf(KINDOF_COMMANDCENTER) || !later ? 0 : 1;
+				    !powerFirst ? (s->isKindOf(KINDOF_FS_POWER) && !supply ? 0 : s->isKindOf(KINDOF_FS_AIRFIELD) ? 4 : s->isKindOf(KINDOF_FS_BARRACKS) ? 3 :
+				                   s->isKindOf(KINDOF_COMMANDCENTER) || !later ? 0 : 1) :	// 1.6.6
+				    s->isKindOf(KINDOF_FS_POWER) && !supply ? 4 :	// even with power enough: it opens the Supply Center
+				    s->isKindOf(KINDOF_FS_AIRFIELD) ? 3 :
+				    s->isKindOf(KINDOF_COMMANDCENTER) || !later ? 0 :
+				    s->isKindOf(KINDOF_FS_BARRACKS) ? 2 : 1;
 				if (rank > bestRank)
 				{
 					best = s;
