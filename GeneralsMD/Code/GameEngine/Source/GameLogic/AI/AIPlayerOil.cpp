@@ -200,25 +200,12 @@ void AIPlayer::digOilTunnels()
 		if (covered || armedValueNear(pos, 400.0f, FALSE) > 0)
 			continue;
 		Object *worker = findDozer(&pos);
-		if (!worker)
-			return;
-		const CommandSet *set = TheControlBar->findCommandSet(worker->getCommandSetString());
-		for (Int i = 0; set && i < MAX_COMMANDS_PER_SET; ++i)
+		const ThingTemplate *structure = worker ? tunnelTemplateOf(worker) : nullptr;
+		if (structure && digTunnelNear(worker, structure, pos))
 		{
-			const CommandButton *button = set->getCommandButton(i);
-			const ThingTemplate *structure = button ? button->getThingTemplate() : nullptr;
-			if (structure && button->getCommandType() == GUI_COMMAND_DOZER_CONSTRUCT &&
-			    maverickTemplateHasModule(structure, "TunnelContain") &&
-			    TheBuildAssistant->canMakeUnit(worker, structure) == CANMAKE_OK)
-			{
-				if (digTunnelNear(worker, structure, pos))
-				{
-					if (TheGlobalData->m_aiTrace)
-						printf("GX_OIL_TUNNEL %u %d %d\n", TheGameLogic->getFrame(), m_player->getPlayerIndex(), int(o->getID()));
-					m_strategy = "Tunnel at oil";
-				}
-				return;
-			}
+			if (TheGlobalData->m_aiTrace)
+				printf("GX_OIL_TUNNEL %u %d %d\n", TheGameLogic->getFrame(), m_player->getPlayerIndex(), int(o->getID()));
+			m_strategy = "Tunnel at oil";
 		}
 		return;
 	}

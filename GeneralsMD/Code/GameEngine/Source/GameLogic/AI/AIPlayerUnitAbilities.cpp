@@ -26,6 +26,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "MaverickAI.h"
+#include "Common/ActionManager.h"
 
 using namespace MaverickAI;
 
@@ -175,6 +176,7 @@ void AIPlayer::doUnitAbilities()
 		buildUpgrade("Upgrade_ComancheRocketPods");
 	if (enemies.empty())
 		return;
+	const Bool stealDozers = TheGameLogic->followsAIRules(AI_RULES_HIT_AND_RUN);
 
 	for (Int c = 0; c < numCasters; ++c)
 	{
@@ -205,6 +207,9 @@ void AIPlayer::doUnitAbilities()
 					break;
 				case ABILITY_SHOT:
 					worth = e.vehicle && ability.weapon->estimateWeaponDamage(unit, e.obj) > 0.0f ? e.worth : 0.0f;
+					// From 183 a sniped dozer is crewed by one of ours and builds its army's buildings for us.
+					if (worth > 0.0f && stealDozers && e.obj->isKindOf(KINDOF_DOZER))
+						worth *= 4.0f;
 					break;
 				case ABILITY_LASER:
 					worth = e.vehicle ? e.worth : (e.structure ? e.worth * 0.5f : 0.0f);
@@ -237,4 +242,164 @@ void AIPlayer::doUnitAbilities()
 			printf("GX_ABILITY %u %d %d %s %d %s %.0f\n", now, me, int(unit->getID()), unit->getTemplate()->getName().str(),
 			       int(best->getID()), best->getTemplate()->getName().str(), bestWorth);
 	}
+}
+
+namespace
+{
+// The protection a hacker would meet: armed known enemies near the building, or anything that sees stealth.
+Bool guarded(const Player *player, const Object *target)
+{
+	const Int me = player->getPlayerIndex();
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (o == target || o->isEffectivelyDead() || o->isContained() || player->getRelationship(o->getTeam()) != ENEMIES ||
+		    !maverickKnowsAbout(o, me) || o->isKindOf(KINDOF_AIRCRAFT))
+			continue;
+		const Real dSqr = wingDist(*o->getPosition(), *target->getPosition());
+		if (o->isKindOf(KINDOF_CAN_ATTACK) && !o->isKindOf(KINDOF_DOZER) && dSqr < sqr(420.0f))
+			return TRUE;
+		if (maverickTemplateHasModule(o->getTemplate(), "StealthDetectorUpdate") && dSqr < sqr(500.0f))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+// Stealth only helps where nothing on the way detects it.
+Bool routeWatched(const Player *player, const Coord3D &from, const Coord3D &to)
+{
+	const Int me = player->getPlayerIndex();
+	const Real length = sqrtf(wingDist(from, to));
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (o->isEffectivelyDead() || player->getRelationship(o->getTeam()) != ENEMIES || !maverickKnowsAbout(o, me) ||
+		    !maverickTemplateHasModule(o->getTemplate(), "StealthDetectorUpdate"))
+			continue;
+		for (Real step = 0.0f; step <= length; step += 150.0f)
+		{
+			const Coord3D at = maverickComputeOffsetToward(from, to, step);
+			if (wingDist(at, *o->getPosition()) < sqr(450.0f))
+				return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+// Aircraft of the owner standing on the airfield: without it they can neither rearm nor repair.
+Int parkedAircraft(const Object *airfield)
+{
+	Int parked = 0;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+		if (o->getControllingPlayer() == airfield->getControllingPlayer() && o->isKindOf(KINDOF_AIRCRAFT) && !o->isAirborneTarget() &&
+		    wingDist(*o->getPosition(), *airfield->getPosition()) < sqr(90.0f))
+			++parked;
+	return parked;
+}
+
+const CommandButton *powerButton(const Object *unit, SpecialPowerType type)
+{
+	const CommandSet *set = TheControlBar->findCommandSet(unit->getCommandSetString());
+	for (Int i = 0; set && i < MAX_COMMANDS_PER_SET; ++i)
+	{
+		const CommandButton *button = set->getCommandButton(i);
+		if (button && button->getCommandType() == GUI_COMMAND_SPECIAL_POWER && button->getSpecialPowerTemplate() &&
+		    button->getSpecialPowerTemplate()->getSpecialPowerType() == type)
+			return button;
+	}
+	return nullptr;
+}
+}
+
+// GeneralsX @feature ClaudeCode 19/12/2026 Janis's uses for Black Lotus: stealthed, she slips into a base and
+// steals cash from an unguarded supply building or captures an unguarded Command Center or Supply Stash
+// (their dozer builds that army's tech for us, see AIPlayerForeignTech.cpp), an airfield with planes on it,
+// a war factory or a power plant. Each takes about 13 seconds, so only where nobody guards it.
+void AIPlayer::doLotusMissions()
+{
+	if (!TheGameLogic->followsAIRules(AI_RULES_HIT_AND_RUN) || !m_baseCenterSet || !m_player->getSide().startsWith("China"))
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const UnsignedInt second = LOGICFRAMES_PER_SECOND;
+	if ((now + 13 * m_player->getPlayerIndex()) % second != 0)
+		return;
+	const Int me = m_player->getPlayerIndex();
+
+	Object *lotus = nullptr;
+	for (Object *o = TheGameLogic->getFirstObject(); o && !lotus; o = o->getNextObject())
+		if (o->getControllingPlayer() == m_player && !o->isEffectivelyDead() && o->getAI() &&
+		    o->findSpecialPowerModuleInterface(SPECIAL_BLACKLOTUS_CAPTURE_BUILDING))
+			lotus = o;
+	if (!lotus)
+	{
+		// One Lotus from minute 6 when the money is there.
+		Int queued = 0;
+		const ThingTemplate *type = (now + 13 * me) % (10 * second) == 0 && now >= 360 * second &&
+		    m_player->getMoney()->countMoney() >= 3000 ? buildableUnit("BlackLotus", &queued) : nullptr;
+		if (type && !queued && queueMaverickDefaultTeamUnit(type, FALSE) && TheGlobalData->m_aiTrace)
+			printf("GX_LOTUS_TRAIN %u %d\n", now, me);
+		return;
+	}
+	if (lotus->isContained() || lotus->isDisabled() || lotus->testStatus(OBJECT_STATUS_IS_USING_ABILITY))
+		return;
+	static const SpecialPowerType kHacks[] = { SPECIAL_BLACKLOTUS_CAPTURE_BUILDING, SPECIAL_BLACKLOTUS_STEAL_CASH_HACK,
+	                                           SPECIAL_BLACKLOTUS_DISABLE_VEHICLE_HACK };
+	for (SpecialPowerType type : kHacks)
+	{
+		const SpecialAbilityUpdate *update = lotus->findSpecialAbilityUpdate(type);
+		if (update && update->isActive())
+			return;
+	}
+	SpecialPowerModuleInterface *capture = lotus->findSpecialPowerModuleInterface(SPECIAL_BLACKLOTUS_CAPTURE_BUILDING);
+	SpecialPowerModuleInterface *steal = lotus->findSpecialPowerModuleInterface(SPECIAL_BLACKLOTUS_STEAL_CASH_HACK);
+	const CommandButton *captureButton = powerButton(lotus, SPECIAL_BLACKLOTUS_CAPTURE_BUILDING);
+	const CommandButton *stealButton = powerButton(lotus, SPECIAL_BLACKLOTUS_STEAL_CASH_HACK);
+	const Bool canCapture = capture && capture->isReady() && captureButton;
+	const Bool canSteal = steal && steal->isReady() && stealButton;
+	if (!canCapture && !canSteal)
+		return;
+
+	Object *best = nullptr;
+	const CommandButton *bestButton = nullptr;
+	Real bestWorth = 0.0f;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (!o->isKindOf(KINDOF_STRUCTURE) || o->isEffectivelyDead() || o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) ||
+		    m_player->getRelationship(o->getTeam()) != ENEMIES || !maverickKnowsAbout(o, me) || o->isKindOf(KINDOF_FS_BASE_DEFENSE))
+			continue;
+		Real captureWorth = 0.0f;
+		if (canCapture)
+		{
+			Bool trainsDozer = FALSE;
+			const CommandSet *set = TheControlBar->findCommandSet(o->getCommandSetString());
+			for (Int i = 0; set && i < MAX_COMMANDS_PER_SET && !trainsDozer; ++i)
+			{
+				const CommandButton *button = set->getCommandButton(i);
+				const ThingTemplate *unit = button ? button->getThingTemplate() : nullptr;
+				trainsDozer = unit && button->getCommandType() == GUI_COMMAND_UNIT_BUILD && unit->isKindOf(KINDOF_DOZER) && isForeign(unit);
+			}
+			captureWorth = trainsDozer ? 3000.0f :
+			    o->isKindOf(KINDOF_FS_AIRFIELD) ? 800.0f + 600.0f * parkedAircraft(o) :
+			    o->isKindOf(KINDOF_FS_WARFACTORY) ? 1600.0f :
+			    o->isKindOf(KINDOF_FS_POWER) ? 1400.0f : 0.0f;
+		}
+		const Real stealWorth = canSteal && o->isKindOf(KINDOF_CASH_GENERATOR) ? 1200.0f : 0.0f;
+		const Real distSqr = wingDist(*o->getPosition(), *lotus->getPosition());
+		const Real worth = max(captureWorth, stealWorth) - 0.3f * sqrtf(distSqr);
+		// A long walk through enemy ground ends in a detector sooner or later.
+		if (worth <= bestWorth || distSqr > sqr(2000.0f) || guarded(m_player, o) ||
+		    routeWatched(m_player, *lotus->getPosition(), *o->getPosition()))
+			continue;
+		const CommandButton *button = captureWorth >= stealWorth ? captureButton : stealButton;
+		if (!TheActionManager->canDoSpecialPowerAtObject(lotus, o, CMD_FROM_AI, button->getSpecialPowerTemplate(), button->getOptions()))
+			continue;
+		best = o;
+		bestButton = button;
+		bestWorth = worth;
+	}
+	if (!best || bestWorth < 300.0f)
+		return;
+	lotus->doCommandButtonAtObject(bestButton, best, CMD_FROM_AI);
+	if (TheGlobalData->m_aiTrace)
+		printf("GX_LOTUS %u %d %d %s %d %s %.0f\n", now, me, int(lotus->getID()), bestButton == captureButton ? "capture" : "steal",
+		       int(best->getID()), best->getTemplate()->getName().str(), bestWorth);
+	m_strategy = "Lotus mission";
 }

@@ -25,6 +25,24 @@
 
 using namespace MaverickAI;
 
+namespace
+{
+// Build cost of the armed ground units of our allies near a point.
+Int alliedArmyNear(const Player *player, const Coord3D &pos, Real range)
+{
+	Int value = 0;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		const Player *owner = o->getControllingPlayer();
+		if (!owner || owner == player || o->isEffectivelyDead() || o->isContained() || !o->isKindOf(KINDOF_CAN_ATTACK) ||
+		    o->isKindOf(KINDOF_AIRCRAFT) || player->getRelationship(o->getTeam()) != ALLIES || wingDist(*o->getPosition(), pos) > sqr(range))
+			continue;
+		value += o->getTemplate()->calcCostToBuild(owner);
+	}
+	return value;
+}
+}
+
 // GeneralsX @feature Bluejanis 18/12/2026 Like a GLA player: idle units at home ride the network
 // to an outlying tunnel under attack instead of walking, and only healthy fighters leave there.
 void AIPlayer::reinforceThroughTunnels()
@@ -37,6 +55,7 @@ void AIPlayer::reinforceThroughTunnels()
 	    (m_sneakExit != INVALID_ID && now < m_sneakWave + 30 * second))
 		return;
 
+	const Bool allyAware = TheGameLogic->followsAIRules(AI_RULES_HIT_AND_RUN);
 	Object *home = nullptr, *besieged = nullptr;
 	Int worst = 0;
 	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
@@ -51,7 +70,10 @@ void AIPlayer::reinforceThroughTunnels()
 				home = o;
 			continue;
 		}
-		const Int threat = armedValueNear(pos, 450.0f, FALSE) - armedValueNear(pos, 450.0f, TRUE);
+		Int threat = armedValueNear(pos, 450.0f, FALSE) - armedValueNear(pos, 450.0f, TRUE);
+		// From 183 a teammate's own army counts too: help only where he is losing.
+		if (allyAware && threat > 0)
+			threat -= alliedArmyNear(m_player, pos, 450.0f);
 		if (threat > worst)
 		{
 			worst = threat;
@@ -68,11 +90,22 @@ void AIPlayer::reinforceThroughTunnels()
 	// Units healing in the network stay inside.
 	Object *riders[64];
 	Int exits = 0;
+	// From 183 Scud Launchers wait in the network for their next shot from a firing tunnel.
+	const Bool keepScuds = TheGameLogic->followsAIRules(AI_RULES_HIT_AND_RUN);
+	Int sent = 0;
 	for (Object *o : *network->getContainedItemsList())
 	{
+		// From 183 no more than the fight needs.
+		if (allyAware && sent >= worst * 3 / 2)
+			break;
 		const BodyModuleInterface *body = o->getBodyModule();
+		if (keepScuds && strstr(o->getTemplate()->getName().str(), "ScudLauncher"))
+			continue;
 		if (exits < 64 && fighter(o) && body && body->getHealth() >= 0.7f * body->getMaxHealth())
+		{
 			riders[exits++] = o;
+			sent += o->getTemplate()->calcCostToBuild(m_player);
+		}
 	}
 	Int value = 0;
 	for (Int i = 0; i < exits; ++i)
@@ -105,4 +138,80 @@ void AIPlayer::reinforceThroughTunnels()
 	if (TheGlobalData->m_aiTrace)
 		printf("GX_TUNNEL_RELIEF %u %d %d %d %d %d\n", now, m_player->getPlayerIndex(), int(besieged->getID()), worst, exits, entering);
 	m_strategy = "Tunnel relief";
+}
+
+// The tunnel this worker can dig, if any.
+const ThingTemplate *AIPlayer::tunnelTemplateOf(const Object *worker) const
+{
+	const CommandSet *set = TheControlBar->findCommandSet(worker->getCommandSetString());
+	for (Int i = 0; set && i < MAX_COMMANDS_PER_SET; ++i)
+	{
+		const CommandButton *button = set->getCommandButton(i);
+		const ThingTemplate *structure = button ? button->getThingTemplate() : nullptr;
+		if (structure && button->getCommandType() == GUI_COMMAND_DOZER_CONSTRUCT &&
+		    maverickTemplateHasModule(structure, "TunnelContain") &&
+		    TheBuildAssistant->canMakeUnit(const_cast<Object *>(worker), structure) == CANMAKE_OK)
+			return structure;
+	}
+	return nullptr;
+}
+
+// GeneralsX @feature ClaudeCode 19/12/2026 Janis's tactic for most maps: a GLA player digs a tunnel in each
+// distant teammate's base, so the network brings help there in seconds instead of a long drive. The
+// relief above sends it once enemies press that tunnel.
+void AIPlayer::digAllyTunnels()
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const UnsignedInt second = LOGICFRAMES_PER_SECOND;
+	if (!TheGameLogic->followsAIRules(AI_RULES_HIT_AND_RUN) || now < 360 * second ||
+	    (now + 7 * m_player->getPlayerIndex()) % (10 * second) != 0 || m_player->getMoney()->countMoney() < 1500)
+		return;
+	Coord3D tunnels[24];
+	Int count = 0;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (o->getControllingPlayer() != m_player || o->isEffectivelyDead() || !o->isKindOf(KINDOF_STRUCTURE) ||
+		    !o->getContain() || !o->getContain()->isTunnelContain() || isSneakAttackTunnel(o))
+			continue;
+		// One at a time: the worker is still on its way or digging.
+		if (!wingFinished(o))
+			return;
+		if (count < 24)
+			tunnels[count++] = *o->getPosition();
+	}
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		Player *ally = ThePlayerList->getNthPlayer(i);
+		Coord3D home;
+		if (!ally || ally == m_player || !ally->isPlayerActive() || !ally->isPlayableSide() ||
+		    m_player->getRelationship(ally->getDefaultTeam()) != ALLIES || !maverickStartPositionLoc(ally->getMpStartIndex(), &home))
+			continue;
+		// A neighbour is reached on foot. AI teammates defend themselves: in tests the tunnels and the
+		// relief through them cost the GLA more than they saved. A human teammate gets the help.
+		if (wingDist(home, m_baseCenter) < sqr(1000.0f) || ally->getPlayerType() != PLAYER_HUMAN)
+			continue;
+		Bool covered = FALSE;
+		for (Int t = 0; t < count && !covered; ++t)
+			covered = wingDist(tunnels[t], home) < sqr(600.0f);
+		Bool standing = FALSE;
+		for (Object *o = TheGameLogic->getFirstObject(); o && !standing; o = o->getNextObject())
+			standing = o->getControllingPlayer() == ally && o->isKindOf(KINDOF_STRUCTURE) && !o->isEffectivelyDead() &&
+			           wingDist(*o->getPosition(), home) < sqr(500.0f);
+		if (covered || !standing)
+			continue;
+		// On our side of the ally's base, where the worker arrives and help comes out.
+		const Coord3D spot = maverickComputeOffsetToward(home, m_baseCenter, 200.0f);
+		// Not while the ally's base is a battlefield: the site would die before it opens.
+		if (armedValueNear(spot, 500.0f, FALSE) > 0)
+			continue;
+		Object *worker = findDozer(&spot);
+		const ThingTemplate *tunnel = worker ? tunnelTemplateOf(worker) : nullptr;
+		if (tunnel && digTunnelNear(worker, tunnel, spot, 0.0f, 240.0f))
+		{
+			if (TheGlobalData->m_aiTrace)
+				printf("GX_ALLY_TUNNEL %u %d %d\n", now, m_player->getPlayerIndex(), ally->getPlayerIndex());
+			m_strategy = "Tunnel at ally";
+		}
+		return;
+	}
 }

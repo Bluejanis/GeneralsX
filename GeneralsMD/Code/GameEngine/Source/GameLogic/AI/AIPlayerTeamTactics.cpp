@@ -112,6 +112,10 @@ void AIPlayer::commandTeams(const TacticsScan &scan)
 					continue;
 				if (isRadarVan(unit->getTemplate()))
 					continue;
+				// From 183 Black Lotus waits stealthed for a mission instead of joining the attack waves.
+				if (TheGameLogic->followsAIRules(AI_RULES_HIT_AND_RUN) &&
+				    unit->findSpecialPowerModuleInterface(SPECIAL_BLACKLOTUS_CAPTURE_BUILDING))
+					continue;
 				if (wingGuardAssigned(unit->getID())) continue;
 				if (m_wingRole!=WingPocket && isRushAI() && unit->isKindOf(KINDOF_AIRCRAFT))
 				{

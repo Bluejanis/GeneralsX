@@ -110,6 +110,9 @@ m_maverickLastRushFrame(0),
 m_expansionTimer(60 * LOGICFRAMES_PER_SECOND),
 m_capturerID(INVALID_ID),
 m_hijackerID(INVALID_ID),
+m_scudWorker(INVALID_ID),
+m_scudSpot(),
+m_scudWalkUntil(0),
 m_tacticsTimer(LOGICFRAMES_PER_SECOND / 2),
 m_retreatTimer(2 * LOGICFRAMES_PER_SECOND),
 m_captureTimer(5 * LOGICFRAMES_PER_SECOND),
@@ -3430,6 +3433,18 @@ void AIPlayer::doUpgradesAndSkills()
 				break;
 			}
 		}
+		// GeneralsX @feature ClaudeCode 19/12/2026 EA's GLA skill sets never take the Scud Launcher, so the
+		// tunnel tactic in AIPlayerHitAndRun.cpp had no launchers. From 183 the second point buys it, if the
+		// Arms Dealer offers Scuds at all: the Stealth General has none.
+		Bool offersScud = FALSE;
+		if (isMaverickAI() && TheGameLogic->followsAIRules(AI_RULES_HIT_AND_RUN) && m_player->getSide().startsWith("GLA") &&
+		    m_player->getRankLevel() >= 2 && (buildableUnit("ScudLauncher", nullptr, &offersScud), offersScud))
+		{
+			const ScienceType scud = TheScienceStore->getScienceFromInternalName("SCIENCE_ScudLauncher");
+			if (scud != SCIENCE_INVALID && !m_player->hasScience(scud) && m_player->isCapableOfPurchasingScience(scud) &&
+			    m_player->attemptToPurchaseScience(scud) && TheGlobalData->m_aiTrace)
+				printf("GX_SCIENCE %u %d SCIENCE_ScudLauncher\n", TheGameLogic->getFrame(), m_player->getPlayerIndex());
+		}
 		Int i;
 		for (i=0; i<skillset->m_numSkills; i++) {
 			ScienceType science = skillset->m_skills[i];
@@ -3531,6 +3546,15 @@ void AIPlayer::update()
 		}
 		doHijack();
 		doUnitAbilities();
+		doLotusMissions();
+		doHitAndRun();
+		manEmptyVehicles();
+		doForeignTech();
+		if (m_player->getSide().startsWith("GLA"))
+		{
+			doScudTunnels();
+			digAllyTunnels();
+		}
 	}
 
 	if (TheGameLogic->followsAIRules(AI_RULES_MASS_STRIKES) && m_baseCenterSet &&

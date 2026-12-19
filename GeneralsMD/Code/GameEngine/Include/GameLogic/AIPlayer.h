@@ -300,7 +300,18 @@ protected:
 	void updateWing();
 	void prepareSneakAttack();
 	void reinforceThroughTunnels();
-	Bool digTunnelNear(Object *worker, const ThingTemplate *tunnel, const Coord3D &center);
+	Bool digTunnelNear(Object *worker, const ThingTemplate *tunnel, const Coord3D &center, Real nearest = 60.0f, Real farthest = 240.0f);
+	const ThingTemplate *tunnelTemplateOf(const Object *worker) const;
+	void digAllyTunnels();
+	void doHitAndRun();
+	void doScudTunnels();
+	void digScudTunnel();
+	void walkScudWorker();
+	void doLotusMissions();
+	void doForeignTech();
+	void manEmptyVehicles();
+	const ThingTemplate *buildableUnit(const char *namePart, Int *queued, Bool *offered = nullptr) const;
+	Bool isForeign(const ThingTemplate *tmpl) const;
 	void fireSneakAttack(SpecialPowerModuleInterface *power);
 	Int armedValueNear(const Coord3D &pos, Real range, Bool own) const;
 	Bool sneakFrontHolds(const Object *front) const;
@@ -430,6 +441,10 @@ protected:
 	AIInfluenceMap m_influence;
 	ObjectID	m_capturerID;
 	ObjectID	m_hijackerID;
+	// The worker walking to a Scud tunnel spot. Not saved: after loading, the next dig just comes later.
+	ObjectID	m_scudWorker;
+	Coord3D		m_scudSpot;
+	UnsignedInt	m_scudWalkUntil;
 	Int				m_tacticsTimer;
 	Int				m_retreatTimer;
 	Int				m_captureTimer;

@@ -50,12 +50,12 @@ static Object *nearestEnemyStructure(const Player *player, const Coord3D &pos, R
 	return nearest;
 }
 
-Bool AIPlayer::digTunnelNear(Object *worker, const ThingTemplate *tunnel, const Coord3D &center)
+Bool AIPlayer::digTunnelNear(Object *worker, const ThingTemplate *tunnel, const Coord3D &center, Real nearest, Real farthest)
 {
 	if (m_player->getMoney()->countMoney() < tunnel->calcCostToBuild(m_player))
 		return FALSE;
 	const Real angle = tunnel->getPlacementViewAngle();
-	for (Real distance = 60.0f; distance <= 240.0f; distance += 30.0f)
+	for (Real distance = nearest; distance <= farthest; distance += 30.0f)
 	{
 		for (Int step = 0; step < 8; ++step)
 		{

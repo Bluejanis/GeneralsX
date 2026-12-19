@@ -176,7 +176,7 @@ static OffensivePlan planOffensive(Player *player, UnsignedInt now)
 // GeneralsX @feature ClaudeCode 19/12/2026 An ally that does not plan with us (a human, or EA's AI) attacking
 // a base with a group: the enemy building closest to its fighting units. Allied Maverick AIs share their
 // plan instead. A skirmish in the field is not an attack to join.
-static Object *allyPush(Player *player, UnsignedInt now)
+static Object *allyPush(Player *player, UnsignedInt now, const Coord3D &base)
 {
 	const Int me = player->getPlayerIndex();
 	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
@@ -223,6 +223,13 @@ static Object *allyPush(Player *player, UnsignedInt now)
 				best = d;
 				target = o;
 			}
+		}
+		// From 183 only an attack within reach: on Hostile Dawn the far teammate arrived after the fight.
+		if (target && TheGameLogic->followsAIRules(AI_RULES_HIT_AND_RUN))
+		{
+			const Real ours = wingDist(base, *target->getPosition());
+			if (ours > sqr(1500.0f) && ours > sqr(1.3f) * wingDist(home, *target->getPosition()))
+				continue;
 		}
 		if (target)
 		{
@@ -431,7 +438,7 @@ void AIPlayer::doTactics()
 	const Bool adaptive = TheGameLogic->usesTeamStrategy();
 	OffensivePlan plan = adaptive && !defendingHome ? planOffensive(m_player, now) : OffensivePlan{};
 	Object *push = adaptive && !defendingHome && !plan.launch && TheGameLogic->followsAIRules(AI_RULES_ALLY_ATTACKS) ?
-	    allyPush(m_player, now) : nullptr;
+	    allyPush(m_player, now, m_baseCenter) : nullptr;
 	if (push)
 	{
 		plan.target = push;

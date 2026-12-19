@@ -2,6 +2,17 @@ Unofficial GeneralsX Zero Hour build based on GeneralsX 1.5.0.
 
 All players need this release, otherwise matches with AI players go out of sync.
 
+## New in 1.6.6
+
+- Rocket Buggies fire their volley and pull back out of the enemy's reach while they reload, and strike units they outrange. In tests they destroyed about half again as many units per lost Buggy.
+- GLA AI takes the Scud Launcher promotion and keeps two or three Scuds, which no longer leave through the tunnels to defend. Where a terrain wall lies between it and an enemy base, it sends a worker behind the wall to dig a Tunnel Network within Scud range, for the Scuds to fire from and reload in. In the open it does not dig: the enemy destroyed those sites before they stood. The Stealth General has no Scuds and skips this.
+- China AI sends Black Lotus alone to unguarded buildings, around stealth detectors: she steals money from supply buildings and captures Command Centers, Supply Stashes, airfields with aircraft, war factories and power plants. She no longer joins attack waves.
+- A captured enemy Command Center or Supply Stash trains a worker of that army. It builds that army's power plant, barracks and factories in the AI's base, and captured production buildings train their best units. A GLA AI builds its power plant first: GLA without power trains everything at half speed.
+- Jarmen Kell prefers dozers and workers, and AI infantry climb into empty vehicles nearby.
+- GLA AI digs a Tunnel Network in a human teammate's base after six minutes and sends help through it when that base is attacked.
+- AI teammates join an attack only when the target is not much farther from them than from the attacker. On Hostile Dawn their help used to arrive after the fight.
+- Replays from 1.6.2 and later play back unchanged.
+
 ## New in 1.6.5
 
 - **The game updates itself.** At start it looks for a newer release of this fork and downloads it in the background while you are in the menus (slowly during a match), checked against GitHub's checksum. It installs when you quit; the button at the bottom right shows the download and then *Update … ready - click to restart*. Windows replaces the files in the game folder and keeps your own files there (Options.ini, hotkeys), Mac swaps GeneralsXZH.app, the Linux Flatpak reinstalls its bundle. A folder the game cannot write to (Program Files, or a Mac app started from Downloads) gets a button to the release page instead. Install this release by hand once; later ones arrive by themselves.
