@@ -48,9 +48,17 @@ static char          s_latestTag[128] = {0};
 // ---------------------------------------------------------------------------
 // GitHub API endpoint for latest release
 // ---------------------------------------------------------------------------
+// GeneralsX @bugfix ClaudeCode 19/12/2026 The online gate asks for this fork's releases, compared with
+// the fork's release name: an upstream release (1.5.1 on 19/12/2026) locked every fork build out of
+// online play, while a newer fork release, which the self-updater fetches, still has to be installed.
 const char* UpdateChecker::getReleasesUrl()
 {
-    return "https://api.github.com/repos/fbraz3/GeneralsX/releases/latest";
+    return "https://api.github.com/repos/Bluejanis/GeneralsX/releases/latest";
+}
+
+static const char* localReleaseTag()
+{
+    return GitReleaseName[0] != '\0' ? GitReleaseName : GitTag;
 }
 
 // ---------------------------------------------------------------------------
@@ -220,10 +228,10 @@ static int SDLCALL threadFunc(void* /*userData*/)
     else
     {
         // First check if the tag matches exactly. If it does, we are definitely on the latest version.
-        if (GitTag[0] != '\0' && strcmp(latestTag, GitTag) == 0)
+        if (localReleaseTag()[0] != '\0' && strcmp(latestTag, localReleaseTag()) == 0)
         {
             hasUpdate = false;
-            fprintf(stderr, "[UpdateChecker] Local tag matches remote tag precisely ('%s'). No update.\n", GitTag);
+            fprintf(stderr, "[UpdateChecker] Local tag matches remote tag precisely ('%s'). No update.\n", localReleaseTag());
             fflush(stderr);
         }
         else
@@ -250,10 +258,10 @@ static int SDLCALL threadFunc(void* /*userData*/)
                     fflush(stderr);
                 }
             }
-            else if (GitTag[0] != '\0')
+            else if (localReleaseTag()[0] != '\0')
             {
                 // No usable published_at comparison; fall back to tag string comparison.
-                hasUpdate = (strcmp(latestTag, GitTag) != 0);
+                hasUpdate = (strcmp(latestTag, localReleaseTag()) != 0);
                 fprintf(stderr, "[UpdateChecker] No valid published_at found or no local timestamp. Falling back to tag string diff. hasUpdate=%d\n", (int)hasUpdate);
                 fflush(stderr);
             }

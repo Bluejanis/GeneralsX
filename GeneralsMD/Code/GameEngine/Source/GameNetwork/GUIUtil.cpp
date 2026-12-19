@@ -50,6 +50,7 @@
 #include "GameNetwork/LANAPICallbacks.h" // for acceptTrueColor, etc
 #include "GameClient/ChallengeGenerals.h"
 #include <cstdint>
+#include <vector>
 
 
 // -----------------------------------------------------------------------------
@@ -377,6 +378,25 @@ static void copyComboAppearance(GameWindow *destination, GameWindow *source)
 	destination->winSetFont(source->winGetFont());
 }
 
+// Put a new sibling right behind another one in drawing order (the head of the child list is on top).
+static void placeBehind(GameWindow *window, GameWindow *sibling)
+{
+	GameWindow *parent = sibling->winGetParent();
+	if (!parent || window->winGetParent() != parent)
+		return;
+	std::vector<GameWindow *> behind;
+	for (GameWindow *w = sibling->winGetNext(); w; w = w->winGetNext())
+		if (w != window)
+			behind.push_back(w);
+	TheWindowManager->unlinkChildWindow(window);
+	TheWindowManager->addWindowToParentAtEnd(window, parent);
+	for (GameWindow *w : behind)
+	{
+		TheWindowManager->unlinkChildWindow(w);
+		TheWindowManager->addWindowToParentAtEnd(w, parent);
+	}
+}
+
 // GeneralsX @feature Codex 16/12/2026 Use the Starting Cash combo's appearance for the adjacent match rule.
 GameWindow *CreateNoRushComboBox(GameWindow *startingCash, Int minutes)
 {
@@ -412,6 +432,9 @@ GameWindow *CreateNoRushComboBox(GameWindow *startingCash, Int minutes)
 		return nullptr;
 	}
 
+	// GeneralsX @bugfix ClaudeCode 19/12/2026 A new window lands on top of all others, so the army list of
+	// the last slot opened underneath the No Rush box; it belongs on the Starting Cash box's layer.
+	placeBehind(combo, startingCash);
 	copyComboAppearance(combo, startingCash);
 	copyComboAppearance(GadgetComboBoxGetDropDownButton(combo), GadgetComboBoxGetDropDownButton(startingCash));
 	copyComboAppearance(GadgetComboBoxGetEditBox(combo), GadgetComboBoxGetEditBox(startingCash));

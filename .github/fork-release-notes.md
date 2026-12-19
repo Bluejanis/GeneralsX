@@ -2,6 +2,13 @@ Unofficial GeneralsX Zero Hour build based on GeneralsX 1.5.0.
 
 All players need this release, otherwise matches with AI players go out of sync.
 
+## New in 1.6.8
+
+- **Online works again.** Since GeneralsX 1.5.1 came out, the game refused to go online with "A newer version of GeneralsX (1.5.1) is available". The check now compares with this fork's own releases: an upstream release no longer locks you out, and a newer fork release, which the game downloads by itself, still has to be installed first, so friends stay on the same version.
+- Based on GeneralsX 1.5.1, with its fixes: a message when QuickMatch cannot start, VSync on by default, smoother frame timing on Mac and Linux. Also from upstream: chat between Mac and Windows players arrives intact, and UTF-8 names show correctly in the online menus.
+- The No Rush box in the network lobby no longer covers the army list of the last player slot when it opens.
+- Replays from 1.6.2 and later play back unchanged.
+
 ## New in 1.6.7
 
 - A captured enemy worker only puts building sites down and moves on: first that army's Command Center, then its power plant, then the Supply Center, War Factory and Strategy Center as soon as each one is allowed. Two sites at most at a time. The AI's own workers at home finish them, so the captured worker is busy only for a moment.
