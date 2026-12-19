@@ -264,6 +264,27 @@ Bool guarded(const Player *player, const Object *target)
 	return FALSE;
 }
 
+// The nearest armed known enemy close enough to shoot a Lotus who has been seen.
+const Object *threatenedBy(const Player *player, const Coord3D &pos, Real range)
+{
+	const Int me = player->getPlayerIndex();
+	const Object *nearest = nullptr;
+	Real nearestSqr = sqr(range);
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (o->isEffectivelyDead() || !o->isKindOf(KINDOF_CAN_ATTACK) || o->isKindOf(KINDOF_DOZER) ||
+		    player->getRelationship(o->getTeam()) != ENEMIES || !maverickKnowsAbout(o, me))
+			continue;
+		const Real dSqr = wingDist(*o->getPosition(), pos);
+		if (dSqr < nearestSqr)
+		{
+			nearest = o;
+			nearestSqr = dSqr;
+		}
+	}
+	return nearest;
+}
+
 // Stealth only helps where nothing on the way detects it.
 Bool routeWatched(const Player *player, const Coord3D &from, const Coord3D &to)
 {
@@ -338,7 +359,35 @@ void AIPlayer::doLotusMissions()
 			printf("GX_LOTUS_TRAIN %u %d\n", now, me);
 		return;
 	}
-	if (lotus->isContained() || lotus->isDisabled() || lotus->testStatus(OBJECT_STATUS_IS_USING_ABILITY))
+	if (lotus->isContained() || lotus->isDisabled())
+		return;
+	// Janis: once spotted she steps out of danger and sight, mostly away from the threat and a little
+	// towards home, then looks for a quieter way from there.
+	AIUpdateInterface *lotusAI = lotus->getAI();
+	const Coord3D &pos = *lotus->getPosition();
+	const Bool seen = !lotus->testStatus(OBJECT_STATUS_STEALTHED) || lotus->testStatus(OBJECT_STATUS_DETECTED);
+	const Object *threat = seen && !isInOwnBase(&pos) ? threatenedBy(m_player, pos, 350.0f) : nullptr;
+	if (threat)
+	{
+		Coord3D away = {pos.x - threat->getPosition()->x, pos.y - threat->getPosition()->y, 0.0f};
+		Coord3D home = {m_baseCenter.x - pos.x, m_baseCenter.y - pos.y, 0.0f};
+		const Real awayLen = max(1.0f, sqrtf(sqr(away.x) + sqr(away.y)));
+		const Real homeLen = max(1.0f, sqrtf(sqr(home.x) + sqr(home.y)));
+		Coord3D dir = {0.7f * away.x / awayLen + 0.3f * home.x / homeLen, 0.7f * away.y / awayLen + 0.3f * home.y / homeLen, 0.0f};
+		const Real dirLen = max(0.01f, sqrtf(sqr(dir.x) + sqr(dir.y)));
+		Coord3D to = {pos.x + 300.0f * dir.x / dirLen, pos.y + 300.0f * dir.y / dirLen, 0.0f};
+		to.z = TheTerrainLogic->getGroundHeight(to.x, to.y);
+		// Off the map or behind a cliff: straight towards home instead.
+		if (!TheAI->pathfinder()->clientSafeQuickDoesPathExist(lotusAI->getLocomotorSet(), &pos, &to))
+			to = maverickComputeOffsetToward(pos, m_baseCenter, 300.0f);
+		const Bool fresh = !lotusAI->isMoving();
+		lotusAI->aiMoveToPosition(&to, CMD_FROM_AI);
+		if (fresh && TheGlobalData->m_aiTrace)
+			printf("GX_LOTUS_RETREAT %u %d %d %.0f %.0f from %s\n", now, me, int(lotus->getID()), pos.x, pos.y,
+			       threat->getTemplate()->getName().str());
+		return;
+	}
+	if (lotus->testStatus(OBJECT_STATUS_IS_USING_ABILITY))
 		return;
 	static const SpecialPowerType kHacks[] = { SPECIAL_BLACKLOTUS_CAPTURE_BUILDING, SPECIAL_BLACKLOTUS_STEAL_CASH_HACK,
 	                                           SPECIAL_BLACKLOTUS_DISABLE_VEHICLE_HACK };

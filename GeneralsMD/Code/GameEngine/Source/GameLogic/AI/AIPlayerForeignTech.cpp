@@ -30,6 +30,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "MaverickAI.h"
 #include "Common/ActionManager.h"
+#include "GameLogic/Module/BattlePlanUpdate.h"
 
 using namespace MaverickAI;
 
@@ -163,12 +164,19 @@ void AIPlayer::doForeignTech()
 					continue;
 				Int own = 0;
 				m_player->countObjectsByThingTemplate(1, &s, TRUE, &own, FALSE);
+				// Janis: the later technology first. A Supply Center opens the War Factory, that the Strategy
+				// Center; base defenses are worth it only later, when the money is there.
+				const Bool later = s->calcCostToBuild(m_player) + 2500 <= cash;
+				// The Air Force Supply Center is also a power plant: count it as supply.
+				const Bool supply = s->isKindOf(KINDOF_FS_SUPPLY_CENTER) || s->isKindOf(KINDOF_CASH_GENERATOR);
 				const Int rank = own ? 0 :
-				    s->isKindOf(KINDOF_FS_POWER) ? (wantPower ? 6 : 0) :
-				    s->isKindOf(KINDOF_FS_BARRACKS) ? 5 :
-				    s->isKindOf(KINDOF_FS_WARFACTORY) ? 4 :
-				    s->isKindOf(KINDOF_FS_TECHNOLOGY) ? 3 :
-				    s->isKindOf(KINDOF_FS_FACTORY) ? 2 : 0;
+				    s->isKindOf(KINDOF_FS_POWER) && !supply ? (wantPower ? 8 : 0) :
+				    s->isKindOf(KINDOF_FS_WARFACTORY) ? 7 :
+				    s->isKindOf(KINDOF_FS_STRATEGY_CENTER) || s->isKindOf(KINDOF_FS_TECHNOLOGY) ? 6 :
+				    supply ? 5 :
+				    s->isKindOf(KINDOF_FS_AIRFIELD) ? 4 :
+				    s->isKindOf(KINDOF_FS_BARRACKS) ? 3 :	// often what the Supply Center needs first
+				    s->isKindOf(KINDOF_COMMANDCENTER) || !later ? 0 : 1;
 				if (rank > bestRank)
 				{
 					best = s;
@@ -182,6 +190,24 @@ void AIPlayer::doForeignTech()
 				m_strategy = "Foreign tech";
 			}
 			continue;
+		}
+
+		// A US Strategy Center of ours: Search and Destroy, the range plan (Janis: what usually worked best).
+		if (o->isKindOf(KINDOF_FS_STRATEGY_CENTER) && !m_player->getBattlePlansActiveSpecific(PLANSTATUS_SEARCHANDDESTROY))
+		{
+			for (Int i = 0; i < MAX_COMMANDS_PER_SET; ++i)
+			{
+				const CommandButton *button = set->getCommandButton(i);
+				if (button && button->getCommandType() == GUI_COMMAND_SPECIAL_POWER && button->getSpecialPowerTemplate() &&
+				    button->getSpecialPowerTemplate()->getSpecialPowerType() == SPECIAL_CHANGE_BATTLE_PLANS &&
+				    BitIsSet(button->getOptions(), OPTION_THREE))
+				{
+					o->doCommandButton(button, CMD_FROM_AI);
+					if (TheGlobalData->m_aiTrace)
+						printf("GX_FOREIGN_PLAN %u %d %d search-and-destroy\n", now, me, int(o->getID()));
+					break;
+				}
+			}
 		}
 
 		ProductionUpdateInterface *pu = o->getProductionUpdateInterface();

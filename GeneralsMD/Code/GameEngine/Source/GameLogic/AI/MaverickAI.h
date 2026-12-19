@@ -155,4 +155,5 @@ Bool wingOilBlocked(Player *player, Object *oil);
 Bool wingRouteUnsafe(const Coord3D &from, const Coord3D &to, const Coord3D &gun, Bool routes);
 Bool wingLegSeen(Int playerIndex, const Coord3D &from, const Coord3D &to);
 Bool isSneakAttackTunnel(const Object *obj);
+Int alliedArmyNear(const Player *player, const Coord3D &pos, Real range);
 }

@@ -307,6 +307,7 @@ protected:
 	void doScudTunnels();
 	void digScudTunnel();
 	void walkScudWorker();
+	Bool teamHoldsGround(const Coord3D &pos) const;
 	void doLotusMissions();
 	void doForeignTech();
 	void manEmptyVehicles();

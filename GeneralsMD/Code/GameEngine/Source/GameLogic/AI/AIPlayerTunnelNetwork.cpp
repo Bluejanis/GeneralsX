@@ -25,10 +25,8 @@
 
 using namespace MaverickAI;
 
-namespace
-{
 // Build cost of the armed ground units of our allies near a point.
-Int alliedArmyNear(const Player *player, const Coord3D &pos, Real range)
+Int MaverickAI::alliedArmyNear(const Player *player, const Coord3D &pos, Real range)
 {
 	Int value = 0;
 	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
@@ -40,7 +38,6 @@ Int alliedArmyNear(const Player *player, const Coord3D &pos, Real range)
 		value += o->getTemplate()->calcCostToBuild(owner);
 	}
 	return value;
-}
 }
 
 // GeneralsX @feature Bluejanis 18/12/2026 Like a GLA player: idle units at home ride the network

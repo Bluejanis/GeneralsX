@@ -111,20 +111,6 @@ Object *scudTarget(const Player *player, const Coord3D &from, Real nearest, Real
 	return best;
 }
 
-// A known enemy that would see a tunnel dug here, by its own vision range.
-Bool watchedByEnemy(const Player *player, const Coord3D &pos)
-{
-	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
-	{
-		if (o->isContained() || !seenEnemy(player, o))
-			continue;
-		const Real sight = max(o->getVisionRange(), 150.0f) + 60.0f;
-		if (wingDist(*o->getPosition(), pos) < sqr(sight))
-			return TRUE;
-	}
-	return FALSE;
-}
-
 const Real kScudNearest = 215.0f;	// the Scud's minimum range is 200
 const Real kScudFarthest = 335.0f;	// and its range 350
 }
@@ -370,7 +356,7 @@ void AIPlayer::digScudTunnel()
 	struct Spot { Object *target; Coord3D at; Real dist; };
 	std::vector<Spot> spots;
 	Int rejected[6] = {0, 0, 0, 0, 0, 0};
-	Int pathNone = 0, pathShort = 0, inOpen = 0;
+	Int pathNone = 0, pathShort = 0;
 	for (size_t b = 0; b < buildings.size() && b < 8; ++b)
 	{
 		const Coord3D &center = *buildings[b].obj->getPosition();
@@ -381,12 +367,11 @@ void AIPlayer::digScudTunnel()
 			Bool crowded = FALSE;
 			for (const Coord3D &t : ownTunnels)
 				crowded = crowded || wingDist(t, at) < sqr(500.0f);
-			// Ground we have seen at least once, with nothing known to wait there.
+			// Ground we have seen, out of reach of defenses, where our team's army holds the field.
 			const Int why = crowded ? 0 :
 			    ThePartitionManager->getShroudStatusForPlayer(me, &at) == CELLSHROUD_SHROUDED ? 1 :
 			    coveredByDefense(m_player, at, 80.0f) ? 2 :
-			    armedValueNear(at, 450.0f, FALSE) > 0 ? 3 :
-			    watchedByEnemy(m_player, at) ? 4 :
+			    !teamHoldsGround(at) ? 3 :
 			    !TheAI->pathfinder()->clientSafeQuickDoesPathExist(worker->getAI()->getLocomotorSet(), worker->getPosition(), &at) ? 5 : -1;
 			if (why >= 0)
 			{
@@ -413,12 +398,6 @@ void AIPlayer::digScudTunnel()
 		}
 		const Real ground = path + target->getGeometryInfo().getBoundingCircleRadius() + 30.0f;
 		const Real detour = min(6.0f, ground / 300.0f);
-		// In the open the enemy sees the site and kills it before it stands: only dig behind a wall.
-		if (detour < 1.8f)
-		{
-			++inOpen;
-			continue;
-		}
 		const Real score = 1000.0f * detour - 0.15f * sqrtf(spots[i].dist);
 		if (score > bestScore)
 		{
@@ -430,9 +409,9 @@ void AIPlayer::digScudTunnel()
 	if (!best)
 	{
 		if (TheGlobalData->m_aiTrace)
-			printf("GX_SCUD_NOSPOT %u %d %d %d crowded %d unseen %d defense %d armed %d watched %d nopath %d groundpath none %d short %d open %d\n",
+			printf("GX_SCUD_NOSPOT %u %d %d %d crowded %d unseen %d defense %d unheld %d nopath %d groundpath none %d short %d\n",
 			       TheGameLogic->getFrame(), me, int(buildings.size()), int(spots.size()), rejected[0], rejected[1], rejected[2], rejected[3],
-			       rejected[4], rejected[5], pathNone, pathShort, inOpen);
+			       rejected[5], pathNone, pathShort);
 		return;
 	}
 	// Walk there first: a construction site placed from home stands alone for minutes and the enemy kills it.
@@ -443,6 +422,14 @@ void AIPlayer::digScudTunnel()
 	if (TheGlobalData->m_aiTrace)
 		printf("GX_SCUD_WALK %u %d %d %s %.0f %.0f %.1f worker %d\n", TheGameLogic->getFrame(), me, int(best->target->getID()),
 		       best->target->getTemplate()->getName().str(), best->at.x, best->at.y, bestDetour, int(worker->getID()));
+}
+
+// Janis: the Scud tunnel works where our team's army holds the ground right now, and then gives
+// that attack a big edge. Held: our and our allies' army there is at least twice the enemy's.
+Bool AIPlayer::teamHoldsGround(const Coord3D &pos) const
+{
+	const Int ours = armedValueNear(pos, 500.0f, TRUE) + alliedArmyNear(m_player, pos, 500.0f);
+	return ours >= 2500 && 2 * armedValueNear(pos, 450.0f, FALSE) <= ours;
 }
 
 void AIPlayer::walkScudWorker()
@@ -459,8 +446,8 @@ void AIPlayer::walkScudWorker()
 	{
 		// Arrived: dig only if the spot is still quiet.
 		const ThingTemplate *tunnel = tunnelTemplateOf(worker);
-		if (armedValueNear(m_scudSpot, 450.0f, FALSE) > 0 || watchedByEnemy(m_player, m_scudSpot))
-			outcome = "enemy-near";
+		if (!teamHoldsGround(m_scudSpot))
+			outcome = "not-held";
 		else if (!tunnel || !digTunnelNear(worker, tunnel, m_scudSpot, 0.0f, 90.0f))
 			outcome = "no-room";
 		else
