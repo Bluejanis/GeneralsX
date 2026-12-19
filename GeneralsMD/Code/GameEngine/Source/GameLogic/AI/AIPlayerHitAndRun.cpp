@@ -161,6 +161,25 @@ void AIPlayer::doHitAndRun()
 				back = maverickComputeOffsetToward(pos, m_baseCenter, step);
 				back.z = TheTerrainLogic->getGroundHeight(back.x, back.y);
 			}
+			// GeneralsX @feature ClaudeCode 19/12/2026 Janis: of the step straight back and 45 degrees to either
+			// side, the one onto the quietest ground: away from one gun is often under the next.
+			if (TheGameLogic->followsAIRules(AI_RULES_SAFE_ROUTES))
+			{
+				const Coord3D straight = back;
+				Real quietest = m_influence.enemyAt(back.x, back.y);
+				for (Int side = 1; side >= -1 && quietest > 0.0f; side -= 2)
+				{
+					const Real bx = straight.x - pos.x, by = straight.y - pos.y;
+					Coord3D turned = {pos.x + 0.70710678f * (bx - side * by), pos.y + 0.70710678f * (by + side * bx), 0.0f};
+					turned.z = TheTerrainLogic->getGroundHeight(turned.x, turned.y);
+					const Real threat = m_influence.enemyAt(turned.x, turned.y);
+					if (threat < 0.9f * quietest && TheAI->pathfinder()->clientSafeQuickDoesPathExist(ai->getLocomotorSet(), &pos, &turned))
+					{
+						back = turned;
+						quietest = threat;
+					}
+				}
+			}
 			ai->aiMoveToPosition(&back, CMD_FROM_AI);
 			if (TheGlobalData->m_aiTrace)
 				printf("GX_HITRUN %u %d %d back %d %s %.0f %.0f\n", now, m_player->getPlayerIndex(), int(o->getID()),

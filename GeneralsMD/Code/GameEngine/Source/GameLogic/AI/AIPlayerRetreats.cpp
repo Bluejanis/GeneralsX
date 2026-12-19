@@ -232,14 +232,19 @@ void AIPlayer::doRetreats()
 						}
 					}
 
-					if( bestTunnel != nullptr )
+					// GeneralsX @feature ClaudeCode 19/12/2026 Janis: the way back goes round the known guns (AIPlayerSafeRoutes.cpp).
+					Coord3D way;
+					if( bestTunnel != nullptr && TheGameLogic->followsAIRules( AI_RULES_SAFE_ROUTES ) &&
+						detourWaypoint( unit, *bestTunnel->getPosition(), FALSE, &way ) )
+						routeMove( unit, *bestTunnel->getPosition() );
+					else if( bestTunnel != nullptr )
 						ai->aiEnter( bestTunnel, CMD_FROM_AI );
 					else if( bestHeal != nullptr )
-						ai->aiMoveToPosition( bestHeal->getPosition(), CMD_FROM_AI );
+						routeMove( unit, *bestHeal->getPosition() );
 					else if( bestFactory != nullptr )
-						ai->aiMoveToPosition( bestFactory->getPosition(), CMD_FROM_AI );
+						routeMove( unit, *bestFactory->getPosition() );
 					else
-						ai->aiMoveToPosition( &m_baseCenter, CMD_FROM_AI );
+						routeMove( unit, m_baseCenter );
 				}
 			}
 		}
@@ -455,6 +460,37 @@ void AIPlayer::doHijack()
 	const Real reachSqr = sqr( 900.0f );
 	Object *target = nullptr;
 	Real bestDistSqr = 0.0f;
+
+	// GeneralsX @feature ClaudeCode 19/12/2026 Janis: a hijacker is the easy way to steal a dozer, whose
+	// army's buildings the AI can then build (AIPlayerForeignTech.cpp). An unguarded dozer comes first.
+	if( TheGameLogic->followsAIRules( AI_RULES_HIJACK_DOZERS ) )
+	{
+		for( Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject() )
+		{
+			if( obj->isEffectivelyDead() || !obj->isKindOf( KINDOF_DOZER ) || !obj->isKindOf( KINDOF_VEHICLE ) ||
+				m_player->getRelationship( obj->getTeam() ) != ENEMIES || !maverickKnowsAbout( obj, me ) )
+				continue;
+			const Real d = wingDist( *obj->getPosition(), *from );
+			if( d > sqr( 1600.0f ) || (target && d >= bestDistSqr) || !TheActionManager->canHijackVehicle( thief, obj, CMD_FROM_AI ) )
+				continue;
+			Bool guarded = FALSE;
+			for( Object *g = TheGameLogic->getFirstObject(); g && !guarded; g = g->getNextObject() )
+				guarded = !g->isEffectivelyDead() && g->isKindOf( KINDOF_CAN_ATTACK ) && !g->isKindOf( KINDOF_DOZER ) &&
+					m_player->getRelationship( g->getTeam() ) == ENEMIES && maverickKnowsAbout( g, me ) &&
+					wingDist( *g->getPosition(), *obj->getPosition() ) < sqr( 300.0f );
+			if( guarded )
+				continue;
+			target = obj;
+			bestDistSqr = d;
+		}
+		if( target )
+		{
+			ai->aiEnter( target, CMD_FROM_AI );
+			if( TheGlobalData->m_aiTrace )
+				printf( "GX_HIJACK %u %d %d %s\n", TheGameLogic->getFrame(), me, int(target->getID()), target->getTemplate()->getName().str() );
+			return;
+		}
+	}
 
 	for( Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject() )
 	{

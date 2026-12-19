@@ -310,6 +310,12 @@ protected:
 	Bool teamHoldsGround(const Coord3D &pos) const;
 	void doLotusMissions();
 	void doForeignTech();
+	void trainHijacker();
+	Real threatAlong(const Coord3D &from, const Coord3D &to, Bool detectors) const;
+	Bool detourWaypoint(const Object *unit, const Coord3D &to, Bool detectors, Coord3D *way) const;
+	Bool fallbackPoint(const Object *unit, const Coord3D &home, Coord3D *out) const;
+	void routeMove(Object *unit, const Coord3D &to);
+	void doBattlePlans();
 	void manEmptyVehicles();
 	const ThingTemplate *buildableUnit(const char *namePart, Int *queued, Bool *offered = nullptr) const;
 	Bool isForeign(const ThingTemplate *tmpl) const;
@@ -446,6 +452,9 @@ protected:
 	ObjectID	m_scudWorker;
 	Coord3D		m_scudSpot;
 	UnsignedInt	m_scudWalkUntil;
+	// Black Lotus going round a detector: the waypoint and until when she keeps to it. Not saved either.
+	Coord3D		m_lotusWay;
+	UnsignedInt	m_lotusWayUntil;
 	Int				m_tacticsTimer;
 	Int				m_retreatTimer;
 	Int				m_captureTimer;

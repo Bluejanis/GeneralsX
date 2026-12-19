@@ -380,6 +380,11 @@ void AIPlayer::doLotusMissions()
 		// Off the map or behind a cliff: straight towards home instead.
 		if (!TheAI->pathfinder()->clientSafeQuickDoesPathExist(lotusAI->getLocomotorSet(), &pos, &to))
 			to = maverickComputeOffsetToward(pos, m_baseCenter, 300.0f);
+		// GeneralsX @feature ClaudeCode 19/12/2026 Janis: rather the quietest way out of every known gun's reach.
+		Coord3D out;
+		if (TheGameLogic->followsAIRules(AI_RULES_SAFE_ROUTES) && fallbackPoint(lotus, m_baseCenter, &out))
+			to = out;
+		m_lotusWayUntil = 0;
 		const Bool fresh = !lotusAI->isMoving();
 		lotusAI->aiMoveToPosition(&to, CMD_FROM_AI);
 		if (fresh && TheGlobalData->m_aiTrace)
@@ -389,6 +394,10 @@ void AIPlayer::doLotusMissions()
 	}
 	if (lotus->testStatus(OBJECT_STATUS_IS_USING_ABILITY))
 		return;
+	// On her way round a detector: she keeps to it until she is there.
+	if (now < m_lotusWayUntil && lotusAI->isMoving() && wingDist(pos, m_lotusWay) > sqr(100.0f))
+		return;
+	m_lotusWayUntil = 0;
 	static const SpecialPowerType kHacks[] = { SPECIAL_BLACKLOTUS_CAPTURE_BUILDING, SPECIAL_BLACKLOTUS_STEAL_CASH_HACK,
 	                                           SPECIAL_BLACKLOTUS_DISABLE_VEHICLE_HACK };
 	for (SpecialPowerType type : kHacks)
@@ -409,6 +418,11 @@ void AIPlayer::doLotusMissions()
 	Object *best = nullptr;
 	const CommandButton *bestButton = nullptr;
 	Real bestWorth = 0.0f;
+	// GeneralsX @feature ClaudeCode 19/12/2026 Janis: a target behind a detector is not given up at once:
+	// the best of them, if worth more, gets a way round it.
+	const Bool detours = TheGameLogic->followsAIRules(AI_RULES_SAFE_ROUTES);
+	Object *watched = nullptr;
+	Real watchedWorth = 0.0f;
 	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 	{
 		if (!o->isKindOf(KINDOF_STRUCTURE) || o->isEffectivelyDead() || o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) ||
@@ -434,6 +448,17 @@ void AIPlayer::doLotusMissions()
 		const Real distSqr = wingDist(*o->getPosition(), *lotus->getPosition());
 		const Real worth = max(captureWorth, stealWorth) - 0.3f * sqrtf(distSqr);
 		// A long walk through enemy ground ends in a detector sooner or later.
+		if (detours && worth > max(bestWorth, watchedWorth) && distSqr <= sqr(2000.0f) && !guarded(m_player, o) &&
+		    routeWatched(m_player, *lotus->getPosition(), *o->getPosition()))
+		{
+			const CommandButton *button = captureWorth >= stealWorth ? captureButton : stealButton;
+			if (TheActionManager->canDoSpecialPowerAtObject(lotus, o, CMD_FROM_AI, button->getSpecialPowerTemplate(), button->getOptions()))
+			{
+				watched = o;
+				watchedWorth = worth;
+			}
+			continue;
+		}
 		if (worth <= bestWorth || distSqr > sqr(2000.0f) || guarded(m_player, o) ||
 		    routeWatched(m_player, *lotus->getPosition(), *o->getPosition()))
 			continue;
@@ -443,6 +468,19 @@ void AIPlayer::doLotusMissions()
 		best = o;
 		bestButton = button;
 		bestWorth = worth;
+	}
+	Coord3D way;
+	if (watched && watchedWorth > bestWorth && watchedWorth >= 300.0f &&
+	    detourWaypoint(lotus, *watched->getPosition(), TRUE, &way) &&
+	    !routeWatched(m_player, pos, way) && !routeWatched(m_player, way, *watched->getPosition()))
+	{
+		lotusAI->aiMoveToPosition(&way, CMD_FROM_AI);
+		m_lotusWay = way;
+		m_lotusWayUntil = now + 60 * second;
+		if (TheGlobalData->m_aiTrace)
+			printf("GX_LOTUS_DETOUR %u %d %d %d %s %.0f %.0f\n", now, me, int(lotus->getID()), int(watched->getID()),
+			       watched->getTemplate()->getName().str(), way.x, way.y);
+		return;
 	}
 	if (!best || bestWorth < 300.0f)
 		return;

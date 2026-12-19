@@ -247,7 +247,8 @@ void AIPlayer::doForeignTech()
 		}
 
 		// A US Strategy Center of ours: Search and Destroy, the range plan (Janis: what usually worked best).
-		if (o->isKindOf(KINDOF_FS_STRATEGY_CENTER) && !m_player->getBattlePlansActiveSpecific(PLANSTATUS_SEARCHANDDESTROY))
+		if (o->isKindOf(KINDOF_FS_STRATEGY_CENTER) && !TheGameLogic->followsAIRules(AI_RULES_BATTLE_PLANS) &&
+		    !m_player->getBattlePlansActiveSpecific(PLANSTATUS_SEARCHANDDESTROY))
 		{
 			for (Int i = 0; i < MAX_COMMANDS_PER_SET; ++i)
 			{
@@ -297,4 +298,32 @@ void AIPlayer::doForeignTech()
 		if (train && pu->queueCreateUnit(train, pu->requestUniqueUnitID()) && TheGlobalData->m_aiTrace)
 			printf("GX_FOREIGN_TRAIN %u %d %d %s %s\n", now, me, int(o->getID()), o->getTemplate()->getName().str(), train->getName().str());
 	}
+}
+
+// GeneralsX @feature ClaudeCode 19/12/2026 Janis: GLA steals dozers with a Hijacker from the barracks, easier
+// than with Jarmen Kell. One at a time, once an enemy dozer is known; doHijack sends it.
+void AIPlayer::trainHijacker()
+{
+	if (!TheGameLogic->followsAIRules(AI_RULES_HIJACK_DOZERS) || !m_baseCenterSet || !m_player->getSide().startsWith("GLA"))
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const UnsignedInt second = LOGICFRAMES_PER_SECOND;
+	if (now < 240 * second || (now + 23 * m_player->getPlayerIndex()) % (15 * second) != 0 ||
+	    m_player->getMoney()->countMoney() < 1200)
+		return;
+	const Int me = m_player->getPlayerIndex();
+	Bool dozerKnown = FALSE;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (o->isEffectivelyDead())
+			continue;
+		if (o->getControllingPlayer() == m_player && o->isKindOf(KINDOF_INFANTRY) && strstr(o->getTemplate()->getName().str(), "Hijacker"))
+			return;
+		dozerKnown = dozerKnown || (o->isKindOf(KINDOF_DOZER) && o->isKindOf(KINDOF_VEHICLE) &&
+		    m_player->getRelationship(o->getTeam()) == ENEMIES && maverickKnowsAbout(o, me));
+	}
+	Int queued = 0;
+	const ThingTemplate *hijacker = dozerKnown ? buildableUnit("Hijacker", &queued) : nullptr;
+	if (hijacker && !queued && queueMaverickDefaultTeamUnit(hijacker, FALSE) && TheGlobalData->m_aiTrace)
+		printf("GX_HIJACK_TRAIN %u %d\n", now, me);
 }

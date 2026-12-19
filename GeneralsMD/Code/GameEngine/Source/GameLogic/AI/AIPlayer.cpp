@@ -113,6 +113,8 @@ m_hijackerID(INVALID_ID),
 m_scudWorker(INVALID_ID),
 m_scudSpot(),
 m_scudWalkUntil(0),
+m_lotusWay(),
+m_lotusWayUntil(0),
 m_tacticsTimer(LOGICFRAMES_PER_SECOND / 2),
 m_retreatTimer(2 * LOGICFRAMES_PER_SECOND),
 m_captureTimer(5 * LOGICFRAMES_PER_SECOND),
@@ -3550,6 +3552,8 @@ void AIPlayer::update()
 		doHitAndRun();
 		manEmptyVehicles();
 		doForeignTech();
+		trainHijacker();
+		doBattlePlans();
 		if (m_player->getSide().startsWith("GLA"))
 		{
 			doScudTunnels();
