@@ -137,6 +137,48 @@ void AIPlayer::doForeignTech()
 	const Energy *energy = m_player->getEnergy();
 	const Bool wantPower = energy->getProduction() <= energy->getConsumption();
 
+	// Janis: the foreign worker only puts the sites down, which takes money and a moment, and moves on;
+	// our own workers at home finish them (any worker of ours may finish another army's building).
+	const Bool sites = TheGameLogic->followsAIRules(AI_RULES_FOREIGN_SITES);
+	Int unfinished = 0;
+	if (sites)
+	{
+		auto beingBuilt = [this](const Object *site) {
+			for (Object *d = TheGameLogic->getFirstObject(); d; d = d->getNextObject())
+			{
+				DozerAIInterface *dz = d->getControllingPlayer() == m_player && !d->isEffectivelyDead() && d->getAI() ?
+				    d->getAI()->getDozerAIInterface() : nullptr;
+				if (dz && dz->getCurrentTask() == DOZER_TASK_BUILD && dz->getTaskTarget(DOZER_TASK_BUILD) == site->getID())
+					return TRUE;
+			}
+			return FALSE;
+		};
+		for (Object *site = TheGameLogic->getFirstObject(); site; site = site->getNextObject())
+		{
+			if (site->getControllingPlayer() != m_player || site->isEffectivelyDead() || !site->isKindOf(KINDOF_STRUCTURE) ||
+			    !site->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || !isForeign(site->getTemplate()))
+				continue;
+			++unfinished;
+			if (beingBuilt(site))
+				continue;
+			Object *finisher = nullptr;
+			for (Object *d = TheGameLogic->getFirstObject(); d; d = d->getNextObject())
+			{
+				DozerAIInterface *dz = d->getControllingPlayer() == m_player && !d->isEffectivelyDead() && !d->isDisabled() &&
+				    d->getID() != m_scudWorker && !isForeign(d->getTemplate()) && d->getAI() ? d->getAI()->getDozerAIInterface() : nullptr;
+				if (dz && d->getAI()->isIdle() && !dz->isAnyTaskPending() &&
+				    (!finisher || wingDist(*d->getPosition(), *site->getPosition()) < wingDist(*finisher->getPosition(), *site->getPosition())))
+					finisher = d;
+			}
+			if (finisher && TheActionManager->canResumeConstructionOf(finisher, site, CMD_FROM_AI))
+			{
+				finisher->getAI()->aiResumeConstruction(site, CMD_FROM_AI);
+				if (TheGlobalData->m_aiTrace)
+					printf("GX_FOREIGN_FINISH %u %d %d %s %d\n", now, me, int(finisher->getID()), site->getTemplate()->getName().str(), int(site->getID()));
+			}
+		}
+	}
+
 	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 	{
 		if (o->getControllingPlayer() != m_player || o->isEffectivelyDead() || o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) ||
@@ -151,11 +193,12 @@ void AIPlayer::doForeignTech()
 		DozerAIInterface *dozer = ai ? ai->getDozerAIInterface() : nullptr;
 		if (dozer)
 		{
-			if (dozer->isAnyTaskPending() || !ai->isIdle())
+			// From the sites rules it also leaves a site it is building for the next one, two at most at a time.
+			const Bool placing = sites && dozer->getCurrentTask() == DOZER_TASK_BUILD && unfinished < 2;
+			if (!placing && (dozer->isAnyTaskPending() || !ai->isIdle()))
 				continue;
 			const ThingTemplate *best = nullptr;
 			Int bestRank = 0;
-			const Bool powerFirst = TheGameLogic->followsAIRules(AI_RULES_FOREIGN_POWER_FIRST);
 			for (Int i = 0; i < MAX_COMMANDS_PER_SET; ++i)
 			{
 				const CommandButton *button = set->getCommandButton(i);
@@ -175,16 +218,22 @@ void AIPlayer::doForeignTech()
 				    s->isKindOf(KINDOF_FS_WARFACTORY) ? 7 :
 				    s->isKindOf(KINDOF_FS_STRATEGY_CENTER) || s->isKindOf(KINDOF_FS_TECHNOLOGY) ? 6 :
 				    supply ? 5 :
-				    !powerFirst ? (s->isKindOf(KINDOF_FS_POWER) && !supply ? 0 : s->isKindOf(KINDOF_FS_AIRFIELD) ? 4 : s->isKindOf(KINDOF_FS_BARRACKS) ? 3 :
-				                   s->isKindOf(KINDOF_COMMANDCENTER) || !later ? 0 : 1) :	// 1.6.6
+				    !sites ? (s->isKindOf(KINDOF_FS_POWER) && !supply ? 0 : s->isKindOf(KINDOF_FS_AIRFIELD) ? 4 : s->isKindOf(KINDOF_FS_BARRACKS) ? 3 :
+				              s->isKindOf(KINDOF_COMMANDCENTER) || !later ? 0 : 1) :	// 1.6.6
 				    s->isKindOf(KINDOF_FS_POWER) && !supply ? 4 :	// even with power enough: it opens the Supply Center
 				    s->isKindOf(KINDOF_FS_AIRFIELD) ? 3 :
-				    s->isKindOf(KINDOF_COMMANDCENTER) || !later ? 0 :
+				    !later ? 0 :
 				    s->isKindOf(KINDOF_FS_BARRACKS) ? 2 : 1;
-				if (rank > bestRank)
+				// Janis: first that army's Command Center, then its power plant.
+				const Int siteRank = !sites || own ? rank :
+				    s->isKindOf(KINDOF_COMMANDCENTER) ? 10 :
+				    s->isKindOf(KINDOF_FS_POWER) && !supply ? 9 :
+				    s->isKindOf(KINDOF_FS_BASE_DEFENSE) ? (later ? 1 : 0) :	// Patriot and Firebase also count as technology
+				    rank;
+				if (siteRank > bestRank)
 				{
 					best = s;
-					bestRank = rank;
+					bestRank = siteRank;
 				}
 			}
 			if (best && digTunnelNear(o, best, m_baseCenter, 220.0f, 520.0f))
@@ -192,6 +241,7 @@ void AIPlayer::doForeignTech()
 				if (TheGlobalData->m_aiTrace)
 					printf("GX_FOREIGN_BUILD %u %d %d %s\n", now, me, int(o->getID()), best->getName().str());
 				m_strategy = "Foreign tech";
+				++unfinished;
 			}
 			continue;
 		}

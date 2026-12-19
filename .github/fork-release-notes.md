@@ -4,7 +4,8 @@ All players need this release, otherwise matches with AI players go out of sync.
 
 ## New in 1.6.7
 
-- A captured enemy worker builds its army's power plant first even when the AI has power enough: it opens that army's Supply Center, and from there the War Factory and the Strategy Center. Barracks now wait until money is plentiful.
+- A captured enemy worker only puts building sites down and moves on: first that army's Command Center, then its power plant, then the Supply Center, War Factory and Strategy Center as soon as each one is allowed. Two sites at most at a time. The AI's own workers at home finish them, so the captured worker is busy only for a moment.
+- Its power plant comes first even when the AI has power enough, because it opens that army's Supply Center. Barracks and base defenses (Patriot, Firebase) wait until money is plentiful.
 - Replays from 1.6.2 and later play back unchanged.
 
 ## New in 1.6.6
