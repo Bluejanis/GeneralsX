@@ -700,7 +700,11 @@ void AIPlayer::doAdaptiveEconomy()
 		const UnsignedInt cash = m_player->getMoney()->countMoney();
 		for( size_t i = 0; i < sizeof(kProUpgrades) / sizeof(kProUpgrades[0]); ++i )
 		{
-			const AsciiString upgName( kProUpgrades[i] );
+			// GeneralsX @bugfix ClaudeCode 20/12/2026 Janis: the Raptors' Laser Guided Missiles were listed under a name the
+			// game does not have, so the Air Force never bought them.
+			const Bool laserMissiles = strcmp( kProUpgrades[i], "Upgrade_AirForceLaserMissiles" ) == 0 &&
+				TheGameLogic->followsAIRules( AI_RULES_RAPTOR_STRIKES );
+			const AsciiString upgName( laserMissiles ? "Upgrade_AmericaLaserMissiles" : kProUpgrades[i] );
 			const UpgradeTemplate *upg = TheUpgradeCenter->findUpgrade( upgName );
 			if( upg == nullptr || upg->getUpgradeType() == UPGRADE_TYPE_OBJECT )
 				continue;

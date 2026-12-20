@@ -70,6 +70,10 @@ void AIPlayer::wingSorties()
 	// GeneralsX @tweak ClaudeCode 20/12/2026 Janis: the King Raptors' laser shoots down missiles, so the Air Force
 	// General's wing only avoids guns that fire bullets or lasers.
 	const Bool laserJets = TheGameLogic->followsAIRules(AI_RULES_FIELD_FIXES) && m_player->getSide() == "AmericaAirForceGeneral";
+	// GeneralsX @tweak ClaudeCode 20/12/2026 Janis: enemies at an ally's base or beside our team's units are as close
+	// as those at our own; a War Factory gets enough Raptors to surely fall (three at full health), all leaving
+	// together, two factories at once when six are gathered.
+	const Bool strikes = laserJets && TheGameLogic->followsAIRules(AI_RULES_RAPTOR_STRIKES);
 	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 	{
 		if (o->isEffectivelyDead() || o->isContained() || o->isKindOf(KINDOF_PROJECTILE))
@@ -367,8 +371,13 @@ void AIPlayer::wingSorties()
 			if (wingDist(*flight[i]->getPosition(), m_wingPocket) <= sqr(155.0f))
 				++assembled;
 	Bool bust = FALSE;
-	Bool bestUrgent = FALSE;
+	Bool bestUrgent = FALSE, bestFactory = FALSE;
 	Int saveFor = 0;
+	Bool waitFactory = FALSE;
+	Object *factories[8];
+	Int factoryNeed[8];
+	Real factoryScore[8];
+	Int factoryCount = 0;
 	const auto upgrade = TheUpgradeCenter->findUpgrade("Upgrade_AmericaBunkerBusters");
 	// From 173 the own wing also guards the base entrance, and detours stay inside maps of any size.
 	const Bool homeWing = own && TheGameLogic->followsAIRules(AI_RULES_HOME_WING);
@@ -442,8 +451,10 @@ void AIPlayer::wingSorties()
 		const Bool tunnel =
 		    o->isKindOf(KINDOF_STRUCTURE) && maverickTemplateHasModule(o->getTemplate(), "TunnelContain");
 		const Bool antiAir = wingAA(o);
-		const Bool chinook = laserJets && strstr(o->getTemplate()->getName().str(), "Chinook") != nullptr;
-		const Int worth = laserJets ? wingWorth(o) : 0;
+		// Only a Chinook on its way: Raptors were sent at one hovering over its base again and again without a hit.
+		const Bool parked = strikes && strstr(o->getTemplate()->getName().str(), "Chinook") && !(o->getAI() && o->getAI()->isMoving());
+		const Bool chinook = laserJets && strstr(o->getTemplate()->getName().str(), "Chinook") != nullptr && !parked;
+		const Int worth = laserJets && !parked ? wingWorth(o) : 0;
 		if (support && light && !chinook)
 			continue;
 		const Bool denyOil = support && o->isKindOf(KINDOF_TECH_BUILDING) && o->getTemplate()->getName() == "TechOilDerrick";
@@ -488,8 +499,9 @@ void AIPlayer::wingSorties()
 		     strstr(unitName.str(), "DragonTank") || strstr(unitName.str(), "TankDragon"));
 		Int need = (light || aircraft || tank) ? 1 : ((production || o->isKindOf(KINDOF_FS_AIRFIELD)) && !backed ? 4 : 2);
 		auto body = o->getBodyModule();
+		const Bool factory = strikes && worth && o->isKindOf(KINDOF_FS_WARFACTORY);
 		if (worth && body)
-			need = wingJetsFor(flight[0], o, chinook ? 1 : 2);
+			need = wingJetsFor(flight[0], o, chinook ? 1 : 2, factory ? 1.1f : 0.85f);
 		if (!support && !combo && body && body->getHealth() < 0.45f * body->getMaxHealth())
 			need = 1;
 		if (!support && antiAir && o->getVeterancyLevel() >= LEVEL_ELITE && need > 1)
@@ -582,7 +594,10 @@ void AIPlayer::wingSorties()
 		}
 		if (worth && laserJets && formation && danger <= allowedDanger && guns < 64 && assembled < need && o->getID() != m_routeTarget &&
 		    !(seenRoute && !urgent && !wingLegSeen(me, m_wingPocket, pos)))
+		{
 			saveFor = max(saveFor, worth);
+			waitFactory = waitFactory || factory;
+		}
 		if (o->getID() == m_routeTarget || (formation && (danger > allowedDanger || guns == 64 || assembled < need)))
 			continue;
 		const Bool suppress = !formation && support && antiAir && ready >= 4;
@@ -591,11 +606,15 @@ void AIPlayer::wingSorties()
 		Bool atAlly = FALSE;
 		for (Int i = 0; i < allies && !atAlly; ++i)
 			atAlly = wingDist(pos, allyBases[i]) < sqr(840.0f);
+		Int beside = 0;
+		for (Int i = 0; strikes && i < fronts && beside < 2; ++i)
+			beside += wingDist(front[i], pos) < sqr(450.0f);
+		const Bool close = urgent || (strikes && (atAlly || beside >= 2));
 		Int supporting = 0;
 		for (Int j = 0; j < engaged; ++j)
 			if (groundTargets[j] == o->getID())
 				++supporting;
-		const Real score = (heavy ? 240 : tank ? 152 : 0) + (supporting ? (antiAir ? 85 : 45) : backed ? 45 : 0) + (suppress ? 50 : 0) + (urgent ? 140 : 0) + (atAlly ? 90 : 0) + (oil && !denyOil ? 50 : 0) +
+		const Real score = (heavy ? 240 : tank ? 152 : 0) + (supporting ? (antiAir ? 85 : 45) : backed ? 45 : 0) + (suppress ? 50 : 0) + (close ? 140 : 0) + (atAlly && !strikes ? 90 : 0) + (factory ? 70 : 0) + (oil && !denyOil ? 50 : 0) +
 		                   (worth      ? worth
 		                    : runway   ? 70
 		                    : raid     ? 29
@@ -606,6 +625,14 @@ void AIPlayer::wingSorties()
 		                    : light    ? 55
 		                               : 35) -
 		                   danger * 24 - WWMath::Sqrt(length) * 0.009f;
+		if (factory && !bypass && factoryCount < 8 &&
+		    flight[0]->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, o, CMD_FROM_AI) >= ATTACKRESULT_POSSIBLE_AFTER_MOVING &&
+		    !(seenRoute && !urgent && !wingLegSeen(me, m_wingPocket, pos)))
+		{
+			factories[factoryCount] = o;
+			factoryNeed[factoryCount] = need;
+			factoryScore[factoryCount++] = score;
+		}
 		if (score <= bestScore || flight[0]->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, o, CMD_FROM_AI) <
 		                              ATTACKRESULT_POSSIBLE_AFTER_MOVING)
 			continue;
@@ -618,9 +645,10 @@ void AIPlayer::wingSorties()
 		required = need;
 		bust = combo;
 		bestUrgent = urgent;
+		bestFactory = factory;
 	}
 	// Hold the gathered jets for that building rather than spending them one by one on lesser targets.
-	if (best && saveFor > 0 && !bestUrgent && bestScore < saveFor)
+	if (best && saveFor > 0 && !bestUrgent && (bestScore < saveFor || waitFactory))
 		best = nullptr;
 	if (!best)
 		return;
@@ -752,7 +780,7 @@ void AIPlayer::wingSorties()
 		m_wingNext = now + second;
 		return;
 	}
-	if (coordinated && required == 4)
+	if (coordinated && (required == 4 || bestFactory))
 	{
 		Int staged = 0;
 		for (Int i = 0; i < ready; ++i)
@@ -789,6 +817,8 @@ void AIPlayer::wingSorties()
 	}
 	if (required == 2 && m_wingPartner == INVALID_ID)
 		flight[0]->getAI()->aiAttackObject(best, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+	if (bestFactory)
+		wingSecondFactory(m_player, flight + required, ready - required, factories, factoryNeed, factoryScore, factoryCount, best);
 	if (tactics && required == 4)
 		m_lastRaid = now;
 	if (TheGlobalData->m_aiTrace)
@@ -801,7 +831,7 @@ void AIPlayer::wingSorties()
 		       best->getTemplate()->getName().str(), required, supporting, best->getPosition()->x, best->getPosition()->y);
 	}
 	// Give both aircraft time to adopt the order before another target sweep.
-	m_wingNext = now + (routes && required <= 2 ? second * 3 / 5 : coordinated ? (required == 4 ? 8 * second : 2 * second) :
+	m_wingNext = now + (routes && required <= 2 ? second * 3 / 5 : coordinated ? (required == 4 || bestFactory ? 8 * second : 2 * second) :
 	                    support && (required == 2 || ready >= 4) ? second / 2 : (isRushAI() ? second : 2 * second));
 	m_strategy = "Raptor strike";
 }

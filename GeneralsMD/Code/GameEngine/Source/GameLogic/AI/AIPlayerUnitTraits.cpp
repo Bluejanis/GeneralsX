@@ -65,13 +65,40 @@ Int MaverickAI::wingWorth(const Object *target)
 	       target->isKindOf(KINDOF_FS_AIRFIELD) ? 140 : target->isKindOf(KINDOF_FS_BARRACKS) ? 120 : 0;
 }
 
-// Enough jets to take 85% of what is left of the target, by the damage one full load does to it.
-Int MaverickAI::wingJetsFor(Object *jet, const Object *target, Int fewest)
+// Enough jets to take this share of what is left of the target, by the damage one full load does to it.
+Int MaverickAI::wingJetsFor(Object *jet, const Object *target, Int fewest, Real share)
 {
 	Weapon *missiles = jet->getCurrentWeapon();
 	const BodyModuleInterface *body = target->getBodyModule();
 	const Real load = missiles ? missiles->estimateWeaponDamage(jet, target) * max(1, missiles->getClipSize()) : 0.0f;
-	return load > 0.0f && body ? max(fewest, (Int)ceilf(0.85f * body->getHealth() / load)) : 99;
+	return load > 0.0f && body ? max(fewest, (Int)ceilf(share * body->getHealth() / load)) : 99;
+}
+
+// The gathered jets left over from a War Factory strike take a second War Factory at the same moment.
+void MaverickAI::wingSecondFactory(Player *player, Object **jets, Int count, Object *const *factories, const Int *need, const Real *score,
+                                   Int factoryCount, const Object *first)
+{
+	Int best = -1;
+	for (Int k = 0; k < factoryCount; ++k)
+		if (factories[k] != first && need[k] <= count && (best < 0 || score[k] > score[best]))
+			best = k;
+	if (best < 0)
+		return;
+	Object *target = factories[best];
+	for (Int i = 0; i < need[best]; ++i)
+	{
+		Int pick = i;
+		for (Int j = i + 1; j < count; ++j)
+			if (wingDist(*jets[j]->getPosition(), *target->getPosition()) < wingDist(*jets[pick]->getPosition(), *target->getPosition()))
+				pick = j;
+		Object *jet = jets[pick];
+		jets[pick] = jets[i];
+		jets[i] = jet;
+		jet->getAI()->aiAttackObject(target, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+	}
+	if (TheGlobalData->m_aiTrace)
+		printf("GX_ORDER %u %d %d %s %d %d %.0f %.0f\n", TheGameLogic->getFrame(), player->getPlayerIndex(), int(target->getID()),
+		       target->getTemplate()->getName().str(), need[best], 0, target->getPosition()->x, target->getPosition()->y);
 }
 
 // GeneralsX @tweak ClaudeCode 20/12/2026 Janis: an anti-air gun our ground army, or an ally's, is already fighting
