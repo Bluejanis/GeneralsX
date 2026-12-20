@@ -2,6 +2,14 @@ Unofficial GeneralsX Zero Hour build based on GeneralsX 1.5.0.
 
 All players need this release, otherwise matches with AI players go out of sync.
 
+## New in 1.6.11
+
+- The Air Force AI's Raptors strike War Factories with enough jets to destroy them (three at full health). All of them leave together, so they fire at about the same moment, and with six gathered they hit two War Factories at once. While such a strike waits for its jets, the wing holds them back; only enemies at its own base come first. In four test matches on Hostile Dawn it destroyed more buildings (295 instead of 280) and twelve times took out two War Factories at once.
+- Enemies at an ally's base or beside the team's units count as close for the Raptors, like enemies at their own base.
+- The Air Force AI now buys Laser Guided Missiles for its Raptors. Its shopping list had the upgrade under a wrong name.
+- Raptors no longer fly at a Chinook hovering over its base again and again without hitting it; only Chinooks on their way are targets.
+- Replays from 1.6.2 and later play back unchanged.
+
 ## New in 1.6.10
 
 - **Rush AI can be chosen in online lobbies again.** The slot flipped back to what it was before. The online server only knows the usual AI types, so the lobby now reports a Rush slot as Maverick there and keeps it as Rush in the game. All players need this release.
