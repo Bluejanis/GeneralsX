@@ -308,11 +308,15 @@ void AIPlayer::trainHijacker()
 		return;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	const UnsignedInt second = LOGICFRAMES_PER_SECOND;
-	if (now < 240 * second || (now + 23 * m_player->getPlayerIndex()) % (15 * second) != 0 ||
-	    m_player->getMoney()->countMoney() < 1200)
+	// GeneralsX @feature ClaudeCode 20/12/2026 Janis: America and China start with vehicle dozers, so against one of them
+	// alone a hijacker is trained early and waits outside its base. Tested: in 1v1 it cost the AI far fewer command centers;
+	// in team games the early 400 rarely found a dozer, so there it still waits until one has been seen.
+	const Bool early = soleEnemyHasDozers();
+	if (now < (early ? 90u : 240u) * second || (now + 23 * m_player->getPlayerIndex()) % (15 * second) != 0 ||
+	    m_player->getMoney()->countMoney() < (early ? 600 : 1200))
 		return;
 	const Int me = m_player->getPlayerIndex();
-	Bool dozerKnown = FALSE;
+	Bool dozerKnown = early;
 	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 	{
 		if (o->isEffectivelyDead())
@@ -326,4 +330,43 @@ void AIPlayer::trainHijacker()
 	const ThingTemplate *hijacker = dozerKnown ? buildableUnit("Hijacker", &queued) : nullptr;
 	if (hijacker && !queued && queueMaverickDefaultTeamUnit(hijacker, FALSE) && TheGlobalData->m_aiTrace)
 		printf("GX_HIJACK_TRAIN %u %d\n", now, me);
+}
+
+// TRUE when the only enemy army left is America or China, which start with vehicle dozers.
+Bool AIPlayer::soleEnemyHasDozers() const
+{
+	Int enemies = 0;
+	Bool dozers = FALSE;
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		Player *p = ThePlayerList->getNthPlayer(i);
+		if (!p || p == m_player || !p->isPlayerActive() || !p->isPlayableSide() || m_player->getRelationship(p->getDefaultTeam()) != ENEMIES)
+			continue;
+		++enemies;
+		dozers = p->getSide().startsWith("America") || p->getSide().startsWith("China");
+	}
+	return enemies == 1 && dozers;
+}
+
+// Where an idle hijacker waits in a 1v1: outside the enemy base, on our side of it.
+Bool AIPlayer::hijackerLurkSpot(Coord3D *spot) const
+{
+	Bool found = FALSE;
+	Real best = 0.0f;
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		Player *p = ThePlayerList->getNthPlayer(i);
+		Coord3D start;
+		if (!p || p == m_player || !p->isPlayerActive() || !p->isPlayableSide() || m_player->getRelationship(p->getDefaultTeam()) != ENEMIES ||
+		    !(p->getSide().startsWith("America") || p->getSide().startsWith("China")) || !maverickStartPositionLoc(p->getMpStartIndex(), &start))
+			continue;
+		const Real d = wingDist(start, m_baseCenter);
+		if (found && d >= best)
+			continue;
+		found = TRUE;
+		best = d;
+		*spot = maverickComputeOffsetToward(start, m_baseCenter, 550.0f);
+		spot->z = TheTerrainLogic->getGroundHeight(spot->x, spot->y);
+	}
+	return found;
 }

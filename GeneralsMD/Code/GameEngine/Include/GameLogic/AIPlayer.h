@@ -311,6 +311,8 @@ protected:
 	void doLotusMissions();
 	void doForeignTech();
 	void trainHijacker();
+	Bool soleEnemyHasDozers() const;
+	Bool hijackerLurkSpot(Coord3D *spot) const;
 	Real threatAlong(const Coord3D &from, const Coord3D &to, Bool detectors) const;
 	Bool detourWaypoint(const Object *unit, const Coord3D &to, Bool detectors, Coord3D *way) const;
 	Bool fallbackPoint(const Object *unit, const Coord3D &home, Coord3D *out) const;

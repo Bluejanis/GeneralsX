@@ -47,6 +47,8 @@
 #include "GameClient/InGameUI.h"  // useful for printing quick debug strings when we need to
 
 #include "GameLogic/ExperienceTracker.h"
+#include "GameLogic/GameLogic.h"
+#include "Common/GlobalData.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/ConvertToHijackedVehicleCrateCollide.h"
 #include "GameLogic/Module/HijackerUpdate.h"
@@ -160,6 +162,11 @@ Bool ConvertToHijackedVehicleCrateCollide::executeCrateBehavior( Object *other )
 		TheEva->setShouldPlay( EVA_VehicleStolen );
 	}
 
+	// GeneralsX @feature ClaudeCode 20/12/2026 Janis: trace for the hijacker tests (from the hijack rules on, so
+	// older replays keep their traces).
+	if( TheGlobalData->m_aiTrace && TheGameLogic->followsAIRules( AI_RULES_HIJACK_DOZERS ) )
+		printf( "GX_HIJACKED %u %d %d %s from %d\n", TheGameLogic->getFrame(), obj->getControllingPlayer()->getPlayerIndex(),
+			int(other->getID()), other->getTemplate()->getName().str(), other->getControllingPlayer() ? other->getControllingPlayer()->getPlayerIndex() : -1 );
 	other->setTeam( obj->getControllingPlayer()->getDefaultTeam() );
 	other->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_HIJACKED ) );// I claim this car in the name of the GLA
 

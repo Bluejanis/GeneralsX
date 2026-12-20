@@ -463,25 +463,33 @@ void AIPlayer::doHijack()
 
 	// GeneralsX @feature ClaudeCode 19/12/2026 Janis: a hijacker is the easy way to steal a dozer, whose
 	// army's buildings the AI can then build (AIPlayerForeignTech.cpp). An unguarded dozer comes first.
+	// 20/12/2026 Janis: then an unguarded Overlord or Emperor, worth nearly as much; then any vehicle in reach as before.
 	if( TheGameLogic->followsAIRules( AI_RULES_HIJACK_DOZERS ) )
 	{
+		Real bestWorth = 0.0f;
 		for( Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject() )
 		{
-			if( obj->isEffectivelyDead() || !obj->isKindOf( KINDOF_DOZER ) || !obj->isKindOf( KINDOF_VEHICLE ) ||
+			if( obj->isEffectivelyDead() || !obj->isKindOf( KINDOF_VEHICLE ) || obj->isKindOf( KINDOF_AIRCRAFT ) ||
 				m_player->getRelationship( obj->getTeam() ) != ENEMIES || !maverickKnowsAbout( obj, me ) )
 				continue;
+			const Bool dozer = obj->isKindOf( KINDOF_DOZER );
+			const Bool giant = strstr( obj->getTemplate()->getName().str(), "Overlord" ) || strstr( obj->getTemplate()->getName().str(), "Emperor" );
+			if( !dozer && !giant )
+				continue;
 			const Real d = wingDist( *obj->getPosition(), *from );
-			if( d > sqr( 1600.0f ) || (target && d >= bestDistSqr) || !TheActionManager->canHijackVehicle( thief, obj, CMD_FROM_AI ) )
+			const Real worth = (dozer ? 3000.0f : 2500.0f) - 0.5f * sqrtf( d );
+			if( d > sqr( 1600.0f ) || (target && worth <= bestWorth) || !TheActionManager->canHijackVehicle( thief, obj, CMD_FROM_AI ) )
 				continue;
 			Bool guarded = FALSE;
 			for( Object *g = TheGameLogic->getFirstObject(); g && !guarded; g = g->getNextObject() )
-				guarded = !g->isEffectivelyDead() && g->isKindOf( KINDOF_CAN_ATTACK ) && !g->isKindOf( KINDOF_DOZER ) &&
+				guarded = g != obj && !g->isEffectivelyDead() && g->isKindOf( KINDOF_CAN_ATTACK ) && !g->isKindOf( KINDOF_DOZER ) &&
 					m_player->getRelationship( g->getTeam() ) == ENEMIES && maverickKnowsAbout( g, me ) &&
-					wingDist( *g->getPosition(), *obj->getPosition() ) < sqr( 300.0f );
+					wingDist( *g->getPosition(), *obj->getPosition() ) < sqr( dozer ? 300.0f : 200.0f );
 			if( guarded )
 				continue;
 			target = obj;
 			bestDistSqr = d;
+			bestWorth = worth;
 		}
 		if( target )
 		{
@@ -511,5 +519,15 @@ void AIPlayer::doHijack()
 	}
 
 	if( target != nullptr )
+	{
 		ai->aiEnter( target, CMD_FROM_AI );
+		return;
+	}
+	Coord3D lurk;
+	if( TheGameLogic->followsAIRules( AI_RULES_HIJACK_DOZERS ) && soleEnemyHasDozers() && hijackerLurkSpot( &lurk ) && wingDist( lurk, *from ) > sqr( 120.0f ) )
+	{
+		ai->aiMoveToPosition( &lurk, CMD_FROM_AI );
+		if( TheGlobalData->m_aiTrace )
+			printf( "GX_HIJACK_LURK %u %d %d %.0f %.0f\n", TheGameLogic->getFrame(), me, int(thief->getID()), lurk.x, lurk.y );
+	}
 }
