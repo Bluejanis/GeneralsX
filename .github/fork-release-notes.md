@@ -2,6 +2,14 @@ Unofficial GeneralsX Zero Hour build based on GeneralsX 1.5.0.
 
 All players need this release, otherwise matches with AI players go out of sync.
 
+## New in 1.6.9
+
+- **A desync in network games is fixed.** Tanks and other tracked vehicles that were about to arrive could steer by a leftover number in memory, which differs between computers, so a match went out of sync now and then. This bug is in the original game and in upstream GeneralsX too. All players need this release.
+- GLA AI trains a Hijacker in the barracks once it has seen an enemy dozer, and steals an unguarded dozer, then an unguarded Overlord or Emperor, then any vehicle in reach. A stolen dozer lets it build that army's base. In a 1v1 against America or China, which start with dozers, the Hijacker comes early and waits outside the enemy base; in tests the Stealth General, who needs no Palace for it, lost far fewer Command Centers. In team games the early Hijacker did not pay off, so there it still waits for a dozer to show up.
+- Damaged AI units heading home, Black Lotus on her way out and Rocket Buggies stepping back go around the enemy guns they know of instead of straight past them. Black Lotus also goes around stealth detectors to reach her target.
+- Every Strategy Center an AI owns, its own or a captured one, runs Search and Destroy. In tests it beat Bombardment, Hold the Line and switching plans by situation. The USA AI used to pick no plan at all.
+- Replays from 1.6.2 and later play back unchanged.
+
 ## New in 1.6.8
 
 - **Online works again.** Since GeneralsX 1.5.1 came out, the game refused to go online with "A newer version of GeneralsX (1.5.1) is available". The check now compares with this fork's own releases: an upstream release no longer locks you out, and a newer fork release, which the game downloads by itself, still has to be installed first, so friends stay on the same version.
