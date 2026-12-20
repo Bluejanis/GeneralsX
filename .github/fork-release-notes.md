@@ -2,6 +2,24 @@ Unofficial GeneralsX Zero Hour build based on GeneralsX 1.5.0.
 
 All players need this release, otherwise matches with AI players go out of sync.
 
+## New in 1.6.10
+
+- **Rush AI can be chosen in online lobbies again.** The slot flipped back to what it was before. The online server only knows the usual AI types, so the lobby now reports a Rush slot as Maverick there and keeps it as Rush in the game. All players need this release.
+- GLA AI opens some games with a Technical raid instead of its usual start, different from game to game: two Hijackers and three rocket soldiers, five rocket soldiers (against China too), or Terrorists (five for a War Factory, two for a power plant). The Technical looks at the supply piles of the enemy base, goes for supply trucks it has spotted (nearest first) and the main pile when it has seen none, and drops the raiders there. They stay in the enemy base and ride on to the next pile, and only the Technical drives home.
+- GLA AI fills Battle Buses with rocket soldiers, and its vehicles pick up the crates that destroyed enemy vehicles leave behind.
+- Hijackers defend their own ground first, for example against the first unit from an enemy War Factory, and walk behind their army. The Stealth General's Hijackers hunt hidden only early in the match and away from stealth detectors. Jarmen Kell goes for dozers, Overlords and Emperors first and snipes other units on the way.
+- Fixes from a playtest on Twilight Flame:
+  - AIs use Sneak Attack only after they have unlocked it with a promotion.
+  - The USA AI no longer runs Hold the Line before Search and Destroy.
+  - AI base defenses go to the real entrance, no longer to a cliff edge that has no way through.
+  - Units sent somewhere they cannot reach go to the nearest reachable place instead of waiting forever.
+  - The Air Force AI no longer builds defenses at the supply piles inside its base.
+  - No more Technicals after minute 7.
+  - At most two Avengers, plus one for every three enemy aircraft seen. Idle anti-air units go along with attack waves.
+  - A vehicle that AI infantry crews joins the next attack wave instead of driving off alone.
+- The Air Force AI's King Raptors ignore missile anti-air (Stinger Sites, rocket soldiers, Patriots, Missile Defenders), which their laser shoots down. They attack War Factories, power plants, Palaces, Strategy and Propaganda Centers, airfields and supply Chinooks, with as many jets as the target needs. In three test matches the Air Force players destroyed about 40% more buildings.
+- Replays from 1.6.2 and later play back unchanged.
+
 ## New in 1.6.9
 
 - **A desync in network games is fixed.** Tanks and other tracked vehicles that were about to arrive could steer by a leftover number in memory, which differs between computers, so a match went out of sync now and then. This bug is in the original game and in upstream GeneralsX too. All players need this release.
