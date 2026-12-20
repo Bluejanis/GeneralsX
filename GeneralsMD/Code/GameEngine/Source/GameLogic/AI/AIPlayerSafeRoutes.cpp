@@ -25,6 +25,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "MaverickAI.h"
+#include "GameLogic/Module/StealthUpdate.h"
 
 using namespace MaverickAI;
 
@@ -46,15 +47,18 @@ struct Eyes
 void gatherEyes(const Player *player, Eyes *eyes)
 {
 	const Int me = player->getPlayerIndex();
+	// Dozers and workers carry a detector that finds only mines; before the stealth hunt they counted as eyes.
+	const Bool mineOnlyKnown = TheGameLogic->followsAIRules(AI_RULES_STEALTH_HUNT);
 	for (Object *o = TheGameLogic->getFirstObject(); o && eyes->count < MAX_EYES; o = o->getNextObject())
 		if (!o->isEffectivelyDead() && player->getRelationship(o->getTeam()) == ENEMIES && maverickKnowsAbout(o, me) &&
-		    maverickTemplateHasModule(o->getTemplate(), "StealthDetectorUpdate"))
+		    maverickTemplateHasModule(o->getTemplate(), "StealthDetectorUpdate") && !(mineOnlyKnown && o->isKindOf(KINDOF_DOZER)))
 			eyes->at[eyes->count++] = *o->getPosition();
 }
 
-Real threatAt(const AIInfluenceMap &map, const Eyes *eyes, Real x, Real y)
+// Without a map only the detectors count: guns cannot shoot what they cannot see.
+Real threatAt(const AIInfluenceMap *map, const Eyes *eyes, Real x, Real y)
 {
-	Real sum = map.enemyAt(x, y);
+	Real sum = map ? map->enemyAt(x, y) : 0.0f;
 	for (Int i = 0; eyes && i < eyes->count; ++i)
 		if (sqr(x - eyes->at[i].x) + sqr(y - eyes->at[i].y) < sqr(DETECTOR_REACH))
 			sum += DETECTOR_WEIGHT;
@@ -63,7 +67,7 @@ Real threatAt(const AIInfluenceMap &map, const Eyes *eyes, Real x, Real y)
 
 // The threat summed at every step of the straight walk, the end included and the start, where the
 // walker already stands, not.
-Real sumAlong(const AIInfluenceMap &map, const Eyes *eyes, const Coord3D &from, const Coord3D &to)
+Real sumAlong(const AIInfluenceMap *map, const Eyes *eyes, const Coord3D &from, const Coord3D &to)
 {
 	const Real dx = to.x - from.x;
 	const Real dy = to.y - from.y;
@@ -86,27 +90,11 @@ Bool canWalk(const Object *unit, const Coord3D &from, const Coord3D &to)
 	const AIUpdateInterface *ai = unit->getAI();
 	return ai && TheAI->pathfinder()->clientSafeQuickDoesPathExist(ai->getLocomotorSet(), &from, &to);
 }
-}
 
-Real AIPlayer::threatAlong(const Coord3D &from, const Coord3D &to, Bool detectors) const
+Bool detourVia(const AIInfluenceMap *map, const Eyes *seen, const Object *unit, const Coord3D &to, Coord3D *way)
 {
-	Eyes eyes;
-	if (detectors)
-		gatherEyes(m_player, &eyes);
-	return sumAlong(m_influence, detectors ? &eyes : nullptr, from, to);
-}
-
-// A waypoint off the straight walk to 'to' that goes round the worst of it: spots square to the line's
-// hottest point, 3 to 12 steps to either side. The one whose two legs sum the least is taken when that
-// is under half the straight walk. The pathfinder knows nothing of the threat, so this is all the going round.
-Bool AIPlayer::detourWaypoint(const Object *unit, const Coord3D &to, Bool detectors, Coord3D *way) const
-{
-	Eyes eyes;
-	if (detectors)
-		gatherEyes(m_player, &eyes);
-	const Eyes *seen = detectors ? &eyes : nullptr;
 	const Coord3D &from = *unit->getPosition();
-	const Real straight = sumAlong(m_influence, seen, from, to);
+	const Real straight = sumAlong(map, seen, from, to);
 	const Real dx = to.x - from.x;
 	const Real dy = to.y - from.y;
 	const Real length = sqrtf(dx * dx + dy * dy);
@@ -118,7 +106,7 @@ Bool AIPlayer::detourWaypoint(const Object *unit, const Coord3D &to, Bool detect
 	Real hottestThreat = -1.0f;
 	for (Int i = 1; i <= samples; ++i)
 	{
-		const Real threat = threatAt(m_influence, seen, from.x + dx * i / samples, from.y + dy * i / samples);
+		const Real threat = threatAt(map, seen, from.x + dx * i / samples, from.y + dy * i / samples);
 		if (threat > hottestThreat)
 		{
 			hottest = i;
@@ -138,7 +126,7 @@ Bool AIPlayer::detourWaypoint(const Object *unit, const Coord3D &to, Bool detect
 			if (!onMap(at))
 				continue;
 			at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
-			const Real threat = sumAlong(m_influence, seen, from, at) + sumAlong(m_influence, seen, at, to);
+			const Real threat = sumAlong(map, seen, from, at) + sumAlong(map, seen, at, to);
 			if ((found && threat >= best) || threat >= 0.5f * straight || !canWalk(unit, from, at) || !canWalk(unit, at, to))
 				continue;
 			found = TRUE;
@@ -147,6 +135,26 @@ Bool AIPlayer::detourWaypoint(const Object *unit, const Coord3D &to, Bool detect
 		}
 	}
 	return found;
+}
+}
+
+Real AIPlayer::threatAlong(const Coord3D &from, const Coord3D &to, Bool detectors) const
+{
+	Eyes eyes;
+	if (detectors)
+		gatherEyes(m_player, &eyes);
+	return sumAlong(&m_influence, detectors ? &eyes : nullptr, from, to);
+}
+
+// A waypoint off the straight walk to 'to' that goes round the worst of it: spots square to the line's
+// hottest point, 3 to 12 steps to either side. The one whose two legs sum the least is taken when that
+// is under half the straight walk. The pathfinder knows nothing of the threat, so this is all the going round.
+Bool AIPlayer::detourWaypoint(const Object *unit, const Coord3D &to, Bool detectors, Coord3D *way) const
+{
+	Eyes eyes;
+	if (detectors)
+		gatherEyes(m_player, &eyes);
+	return detourVia(&m_influence, detectors ? &eyes : nullptr, unit, to, way);
 }
 
 // Where a unit pulling out stops: the first spot on its way home, or 45 or 90 degrees off it, with no
@@ -187,7 +195,7 @@ Bool AIPlayer::fallbackPoint(const Object *unit, const Coord3D &home, Coord3D *o
 		end.z = TheTerrainLogic->getGroundHeight(end.x, end.y);
 		if (!canWalk(unit, from, end))
 			continue;
-		const Real threat = sumAlong(m_influence, nullptr, from, end);
+		const Real threat = sumAlong(&m_influence, nullptr, from, end);
 		const Bool quieter = threat < 0.9f * bestThreat;
 		const Bool asQuietAndSooner = 0.9f * threat <= bestThreat && walk + ROUTE_STEP < bestWalk;
 		if (best < 0 || quieter || asQuietAndSooner)
@@ -218,4 +226,80 @@ void AIPlayer::routeMove(Object *unit, const Coord3D &to)
 	// keep their traces as they were, so old and new builds can be compared line by line.
 	if (TheGlobalData->m_aiTrace && TheGameLogic->followsAIRules(AI_RULES_HIJACK_DOZERS))
 		printf("GX_HOMEWARD %u %d %d %s\n", TheGameLogic->getFrame(), m_player->getPlayerIndex(), int(unit->getID()), unit->getTemplate()->getName().str());
+}
+
+// GeneralsX @feature ClaudeCode 20/12/2026 Janis: Jarmen Kell and the Stealth General's Hijacker stay hidden on the
+// move, so only a stealth detector can give them away. Kell walks up to his prize round the detectors.
+
+// A unit that stays stealthed while it walks.
+Bool AIPlayer::movesUnseen(const Object *unit)
+{
+	const StealthUpdate *stealth = unit->getStealth();
+	return stealth && !(stealth->getStealthLevel() & STEALTH_NOT_WHILE_MOVING);
+}
+
+Bool AIPlayer::detectorNear(const Coord3D &at, Real radius) const
+{
+	Eyes eyes;
+	gatherEyes(m_player, &eyes);
+	for (Int i = 0; i < eyes.count; ++i)
+		if (wingDist(eyes.at[i], at) < sqr(radius))
+			return TRUE;
+	return FALSE;
+}
+
+// Sends the unit to a waypoint round the known detectors and guns between it and 'to' when one is much
+// quieter; FALSE when the straight way is as good, and the caller gives its own order.
+Bool AIPlayer::sneakTo(Object *unit, const Coord3D &to)
+{
+	Eyes eyes;
+	gatherEyes(m_player, &eyes);
+	Coord3D way;
+	if (!detourVia(nullptr, &eyes, unit, to, &way))
+		return FALSE;
+	unit->getAI()->aiMoveToPosition(&way, CMD_FROM_AI);
+	if (TheGlobalData->m_aiTrace)
+		printf("GX_SNEAK %u %d %d %s %.0f %.0f\n", TheGameLogic->getFrame(), m_player->getPlayerIndex(), int(unit->getID()),
+		       unit->getTemplate()->getName().str(), way.x, way.y);
+	return TRUE;
+}
+
+// GeneralsX @bugfix ClaudeCode 20/12/2026 Janis: a move to a building's centre, or past a cliff, has no way there,
+// and the pathfinder ends the path at the closest ground in a straight line, which can be across a ridge from it.
+// The units stood there for the rest of the match. They get the nearest spot they can reach instead.
+void AIPlayer::fixUnreachableGoals()
+{
+	if (!TheGameLogic->followsAIRules(AI_RULES_FIELD_FIXES))
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if ((now + 23 * m_player->getPlayerIndex()) % (3 * LOGICFRAMES_PER_SECOND) != 0)
+		return;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		AIUpdateInterface *ai = o->getAI();
+		if (o->getControllingPlayer() != m_player || o->isEffectivelyDead() || o->isContained() || !ai ||
+		    o->isKindOf(KINDOF_STRUCTURE) || o->isKindOf(KINDOF_AIRCRAFT) || ai->getCurrentVictim())
+			continue;
+		const StateID state = ai->getCurrentStateID();
+		if (state != AI_MOVE_TO && state != AI_ATTACK_MOVE_TO)
+			continue;
+		const Coord3D *goal = ai->getGoalPosition();
+		Path *path = ai->getPath();
+		if (!goal || !path || !path->getLastNode() || ai->isPathAvailable(goal))
+			continue;
+		const Coord3D &end = *path->getLastNode()->getPosition();
+		if (sqr(end.x - goal->x) + sqr(end.y - goal->y) < sqr(300.0f))
+			continue;
+		Coord3D reach = *goal;
+		if (!TheAI->pathfinder()->adjustToPossibleDestination(o, ai->getLocomotorSet(), &reach) || !ai->isPathAvailable(&reach) ||
+		    sqr(reach.x - goal->x) + sqr(reach.y - goal->y) >= sqr(end.x - goal->x) + sqr(end.y - goal->y))
+			continue;
+		if (TheGlobalData->m_aiTrace)
+			printf("GX_REACH %u %d %d %s %.0f %.0f -> %.0f %.0f\n", now, m_player->getPlayerIndex(), int(o->getID()),
+			       o->getTemplate()->getName().str(), goal->x, goal->y, reach.x, reach.y);
+		if (state == AI_ATTACK_MOVE_TO)
+			ai->aiAttackMoveToPosition(&reach, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+		else
+			ai->aiMoveToPosition(&reach, CMD_FROM_AI);
+	}
 }

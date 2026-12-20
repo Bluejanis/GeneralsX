@@ -67,6 +67,9 @@ void AIPlayer::wingSorties()
 	Int raidCount = 0;
 	Int ready = 0, fighters = 0, stealth = 0, fields = 0, guns = 0, orphaned = 0;
 	Bool gla = FALSE, stealthGla = FALSE;
+	// GeneralsX @tweak ClaudeCode 20/12/2026 Janis: the King Raptors' laser shoots down missiles, so the Air Force
+	// General's wing only avoids guns that fire bullets or lasers.
+	const Bool laserJets = TheGameLogic->followsAIRules(AI_RULES_FIELD_FIXES) && m_player->getSide() == "AmericaAirForceGeneral";
 	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 	{
 		if (o->isEffectivelyDead() || o->isContained() || o->isKindOf(KINDOF_PROJECTILE))
@@ -83,7 +86,7 @@ void AIPlayer::wingSorties()
 				    strstr(o->getTemplate()->getName().str(), "SneakAttack"))
 					m_tunnelUseSeen = now;
 				if (guns < 64 && !o->isKindOf(KINDOF_AIRCRAFT) && o->isKindOf(KINDOF_CAN_ATTACK) &&
-				    maverickTemplateCanAttackAir(o->getTemplate()))
+				    maverickTemplateCanAttackAir(o->getTemplate()) && !(laserJets && maverickTemplateMissileAA(o->getTemplate())))
 					aa[guns++] = o;
 			}
 			continue;
@@ -364,6 +367,8 @@ void AIPlayer::wingSorties()
 			if (wingDist(*flight[i]->getPosition(), m_wingPocket) <= sqr(155.0f))
 				++assembled;
 	Bool bust = FALSE;
+	Bool bestUrgent = FALSE;
+	Int saveFor = 0;
 	const auto upgrade = TheUpgradeCenter->findUpgrade("Upgrade_AmericaBunkerBusters");
 	// From 173 the own wing also guards the base entrance, and detours stay inside maps of any size.
 	const Bool homeWing = own && TheGameLogic->followsAIRules(AI_RULES_HOME_WING);
@@ -391,6 +396,12 @@ void AIPlayer::wingSorties()
 			hiddenID[hiddenGuns] = memory.gun;
 			hidden[hiddenGuns++] = memory.pos;
 		}
+	// Guns our armies already fight, and where those armies are (wingFronts).
+	Bool busy[64] = {};
+	Coord3D front[128];
+	Int fronts = 0;
+	if (TheGameLogic->followsAIRules(AI_RULES_FIELD_FIXES))
+		wingFronts(m_player, m_baseCenter, aa, guns, busy, front, &fronts);
 	// From 176 the wing only flies where it sees the whole way, and favours enemies at its allies' bases.
 	const Bool seenRoute = formation && TheGameLogic->followsAIRules(AI_RULES_SEEN_ROUTE);
 	const Int me = m_player->getPlayerIndex();
@@ -431,27 +442,34 @@ void AIPlayer::wingSorties()
 		const Bool tunnel =
 		    o->isKindOf(KINDOF_STRUCTURE) && maverickTemplateHasModule(o->getTemplate(), "TunnelContain");
 		const Bool antiAir = wingAA(o);
-		if (support && light)
+		const Bool chinook = laserJets && strstr(o->getTemplate()->getName().str(), "Chinook") != nullptr;
+		const Int worth = laserJets ? wingWorth(o) : 0;
+		if (support && light && !chinook)
 			continue;
 		const Bool denyOil = support && o->isKindOf(KINDOF_TECH_BUILDING) && o->getTemplate()->getName() == "TechOilDerrick";
 		const Bool production = support && o->isKindOf(KINDOF_STRUCTURE) &&
 		    (o->isKindOf(KINDOF_FS_WARFACTORY) || o->isKindOf(KINDOF_FS_BARRACKS) ||
 		     o->isKindOf(KINDOF_FS_SUPPLY_CENTER) || o->isKindOf(KINDOF_FS_BLACK_MARKET) ||
 		     o->isKindOf(KINDOF_FS_SUPPLY_DROPZONE) || o->isKindOf(KINDOF_COMMANDCENTER));
+		Int backers = 0;
+		if (production || o->isKindOf(KINDOF_FS_AIRFIELD))
+			for (Int i = 0; i < fronts && backers < 3; ++i)
+				backers += wingDist(front[i], pos) < sqr(350.0f);
+		const Bool backed = backers >= 3;
 		if (!production && !denyOil && !aircraft && !light && !antiAir && !tunnel && !o->isKindOf(KINDOF_VEHICLE) &&
-		    !o->isKindOf(KINDOF_FS_AIRFIELD))
+		    !o->isKindOf(KINDOF_FS_AIRFIELD) && !worth)
 			continue;
 		const Bool combo = tunnel && bomber && upgrade && m_player->hasUpgradeComplete(upgrade);
 		if (tunnel && (watching || !combo))
 			continue;
 		const Bool urgent = wingDist(pos, m_wingPocket) < sqr(840.0f) || (homeWing && wingDist(pos, entrance) < sqr(600.0f));
 		// Do not chase passing jets and cargo flights across the map.
-		if (coordinated && aircraft && !urgent)
+		if (coordinated && aircraft && !urgent && !chinook)
 			continue;
 		if (routes && aircraft && strstr(o->getTemplate()->getName().str(), "JetRaptor") &&
 		    wingDist(pos, m_wingPocket) > sqr(450.0f))
 			continue;
-		if (support && aircraft && (!o->isKindOf(KINDOF_CAN_ATTACK) ||
+		if (support && aircraft && !chinook && (!o->isKindOf(KINDOF_CAN_ATTACK) ||
 		    (!urgent && !strstr(o->getTemplate()->getName().str(), "Helix") &&
 		     !strstr(o->getTemplate()->getName().str(), "Comanche"))))
 			continue;
@@ -468,8 +486,10 @@ void AIPlayer::wingSorties()
 		     strstr(unitName.str(), "Crusader") || strstr(unitName.str(), "Paladin") ||
 		     strstr(unitName.str(), "Scorpion") || strstr(unitName.str(), "Marauder") ||
 		     strstr(unitName.str(), "DragonTank") || strstr(unitName.str(), "TankDragon"));
-		Int need = (light || aircraft || tank) ? 1 : ((production || o->isKindOf(KINDOF_FS_AIRFIELD)) ? 4 : 2);
+		Int need = (light || aircraft || tank) ? 1 : ((production || o->isKindOf(KINDOF_FS_AIRFIELD)) && !backed ? 4 : 2);
 		auto body = o->getBodyModule();
+		if (worth && body)
+			need = wingJetsFor(flight[0], o, chinook ? 1 : 2);
 		if (!support && !combo && body && body->getHealth() < 0.45f * body->getMaxHealth())
 			need = 1;
 		if (!support && antiAir && o->getVeterancyLevel() >= LEVEL_ELITE && need > 1)
@@ -481,14 +501,17 @@ void AIPlayer::wingSorties()
 		if (inbound && (combo || support))
 			continue;
 		need -= inbound;
-		if (need < 1 || need > ready)
+		// A building worth the wing waits for jets still reloading, if the wing has them.
+		const Bool shortOfJets = worth && need > ready && need <= min(6, fighters);
+		if (need < 1 || (need > ready && !shortOfJets))
 			continue;
-		const Bool raid = coordinated && (production || o->isKindOf(KINDOF_FS_AIRFIELD));
+		const Bool raid = coordinated && (production || o->isKindOf(KINDOF_FS_AIRFIELD)) && !backed && !worth;
+		const Int allowedDanger = worth && o->isKindOf(KINDOF_FS_WARFACTORY) && ready > need ? 1 : 0;
 		Int danger = 0;
 		const Real length = max(1.0f, wingDist(pos, m_wingPocket));
 		for (Int i = 0; i < guns; ++i)
 		{
-			if (aa[i] == o)
+			if (aa[i] == o || busy[i])
 				continue;
 			const Coord3D &gun = *aa[i]->getPosition();
 			if (formation)
@@ -530,7 +553,7 @@ void AIPlayer::wingSorties()
 			    ready < (runway ? 6 : 8) || assembled < 4 || (tactics && m_lastRaid && now - m_lastRaid < 30 * second))
 				continue;
 		}
-		if (production && (danger || ready < 6))
+		if (production && !worth && (danger || ready < (backed ? 2 : 6)))
 			continue;
 		if (denyOil && (!oil || danger || assembled < 2 || guns == 64 || ready < 4 ||
 		                o->getShroudedStatus(m_player->getPlayerIndex()) > OBJECTSHROUD_PARTIAL_CLEAR ||
@@ -557,7 +580,10 @@ void AIPlayer::wingSorties()
 				break;
 			}
 		}
-		if (o->getID() == m_routeTarget || (formation && (danger || guns == 64 || assembled < need)))
+		if (worth && laserJets && formation && danger <= allowedDanger && guns < 64 && assembled < need && o->getID() != m_routeTarget &&
+		    !(seenRoute && !urgent && !wingLegSeen(me, m_wingPocket, pos)))
+			saveFor = max(saveFor, worth);
+		if (o->getID() == m_routeTarget || (formation && (danger > allowedDanger || guns == 64 || assembled < need)))
 			continue;
 		const Bool suppress = !formation && support && antiAir && ready >= 4;
 		if (!urgent && danger > (suppress ? 4 : (isRushAI() ? 2 : 1)))
@@ -569,8 +595,9 @@ void AIPlayer::wingSorties()
 		for (Int j = 0; j < engaged; ++j)
 			if (groundTargets[j] == o->getID())
 				++supporting;
-		const Real score = (heavy ? 240 : tank ? 152 : 0) + (supporting ? (antiAir ? 85 : 45) : 0) + (suppress ? 50 : 0) + (urgent ? 140 : 0) + (atAlly ? 90 : 0) + (oil && !denyOil ? 50 : 0) +
-		                   (runway     ? 70
+		const Real score = (heavy ? 240 : tank ? 152 : 0) + (supporting ? (antiAir ? 85 : 45) : backed ? 45 : 0) + (suppress ? 50 : 0) + (urgent ? 140 : 0) + (atAlly ? 90 : 0) + (oil && !denyOil ? 50 : 0) +
+		                   (worth      ? worth
+		                    : runway   ? 70
 		                    : raid     ? 29
 		                    : combo      ? 105
 		                    : aircraft ? 95
@@ -590,7 +617,11 @@ void AIPlayer::wingSorties()
 		turn = candidate;
 		required = need;
 		bust = combo;
+		bestUrgent = urgent;
 	}
+	// Hold the gathered jets for that building rather than spending them one by one on lesser targets.
+	if (best && saveFor > 0 && !bestUrgent && bestScore < saveFor)
+		best = nullptr;
 	if (!best)
 		return;
 	if (formation)

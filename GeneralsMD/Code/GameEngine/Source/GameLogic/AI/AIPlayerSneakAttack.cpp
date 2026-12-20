@@ -249,7 +249,11 @@ void AIPlayer::prepareSneakAttack()
 		if (o->isKindOf(KINDOF_DOZER))
 			++workers;
 		SpecialPowerModuleInterface *power = o->findSpecialPowerModuleInterface(SPECIAL_SNEAK_ATTACK);
-		if (power && power->isReady())
+		// GeneralsX @bugfix ClaudeCode 20/12/2026 Janis: the Command Center counts the Sneak Attack down from the
+		// start, but only a General's promotion unlocks it.
+		const ScienceType science = power ? power->getRequiredScience() : SCIENCE_INVALID;
+		const Bool unlocked = !TheGameLogic->followsAIRules(AI_RULES_FIELD_FIXES) || science == SCIENCE_INVALID || m_player->hasScience(science);
+		if (power && power->isReady() && unlocked)
 			sneakAttack = power;
 		if (!o->isKindOf(KINDOF_STRUCTURE) || !o->getContain() || !o->getContain()->isTunnelContain())
 			continue;

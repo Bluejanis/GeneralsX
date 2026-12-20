@@ -313,11 +313,31 @@ protected:
 	void trainHijacker();
 	Bool soleEnemyHasDozers() const;
 	Bool hijackerLurkSpot(Coord3D *spot) const;
+	Bool hijackerAmbushSpot(Coord3D *spot) const;
+	Bool openGround(const Coord3D &at) const;
+	Bool ownGround(const Coord3D &at) const;
+	Bool hijackerEscortSpot(const Object *thief, Coord3D *spot) const;
 	Real threatAlong(const Coord3D &from, const Coord3D &to, Bool detectors) const;
 	Bool detourWaypoint(const Object *unit, const Coord3D &to, Bool detectors, Coord3D *way) const;
 	Bool fallbackPoint(const Object *unit, const Coord3D &home, Coord3D *out) const;
 	void routeMove(Object *unit, const Coord3D &to);
+	Bool detectorNear(const Coord3D &at, Real radius) const;
+	Bool sneakTo(Object *unit, const Coord3D &to);
+	void fixUnreachableGoals();
+	Bool unwantedUnit(const ThingTemplate *unit) const;
+	void stalkPrize(Object *kell);
+	static Bool movesUnseen(const Object *unit);
 	void doBattlePlans();
+	void doBattleBuses();
+	void doTechnicalRaids();
+	void doSalvage();
+	Object *demolitionTarget(const Coord3D &from) const;
+public:
+	enum Opening { OPENING_NORMAL, OPENING_HIJACK_RUSH, OPENING_ROCKET_RUSH, OPENING_DEMOLITION_RUSH };
+protected:
+	Opening gameOpening() const;
+	Bool raidDropPoint(Opening opening, const Coord3D &from, Coord3D *drop, Bool *prey, Bool *searching) const;
+	Bool loadsOwnBus(const Object *unit) const;
 	void manEmptyVehicles();
 	const ThingTemplate *buildableUnit(const char *namePart, Int *queued, Bool *offered = nullptr) const;
 	Bool isForeign(const ThingTemplate *tmpl) const;

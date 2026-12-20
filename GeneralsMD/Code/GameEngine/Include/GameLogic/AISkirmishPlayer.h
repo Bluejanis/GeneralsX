@@ -100,6 +100,7 @@ protected:
 	void queueOpeningSupplyCenter();	///< The first supply centers are more urgent than what the scripts ask for.
 	Bool findBaseEntrance(Player *enemy, Coord3D *entrance, Coord3D *outside) const;	///< Where the ground units of this enemy enter the base.
 	Int countBaseDefensesNear(const Coord3D *pos, Real radius) const;
+	Bool nearestEnemyEntrance(Coord3D *entrance) const;	///< Where the closest enemy's ground units enter the base.
 	Bool buildBaseDefenseAtEntrance(const ThingTemplate *defense);
 	Int getMyEnemyPlayerIndex();
 	void acquireEnemy();

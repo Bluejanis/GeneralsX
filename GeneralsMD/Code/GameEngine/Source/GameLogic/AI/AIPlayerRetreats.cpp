@@ -25,6 +25,12 @@
 
 using namespace MaverickAI;
 
+namespace
+{
+// A stealthy Hijacker keeps this far from known stealth detectors.
+const Real HIJACK_DETECTOR_GAP = 350.0f;
+}
+
 
 void AIPlayer::doRetreats()
 {
@@ -438,7 +444,8 @@ void AIPlayer::doHijack()
 			{
 				Object *obj = iter.cur();
 				if( obj && !obj->isEffectivelyDead() && obj->getAI() && obj->isKindOf( KINDOF_INFANTRY ) &&
-					strstr( obj->getTemplate()->getName().str(), "Hijacker" ) != nullptr )
+					strstr( obj->getTemplate()->getName().str(), "Hijacker" ) != nullptr &&
+					!(obj->isContained() && TheGameLogic->followsAIRules( AI_RULES_TECHNICAL_RAIDS )) )
 				{
 					thief = obj;
 					m_hijackerID = obj->getID();
@@ -464,6 +471,38 @@ void AIPlayer::doHijack()
 	// GeneralsX @feature ClaudeCode 19/12/2026 Janis: a hijacker is the easy way to steal a dozer, whose
 	// army's buildings the AI can then build (AIPlayerForeignTech.cpp). An unguarded dozer comes first.
 	// 20/12/2026 Janis: then an unguarded Overlord or Emperor, worth nearly as much; then any vehicle in reach as before.
+	// 20/12/2026 Janis: the Stealth General's Hijacker is hidden on the move, so only detectors give it away. It
+	// takes vehicles that attack our base or pass in the open, away from enemy buildings and known detectors, and
+	// waits behind our army or at the edge of our base. Tested against hunting hidden anywhere, also for the first
+	// 8 or 12 minutes only: those lost more Hijackers than they stole, this stole the most dozers and lost the fewest.
+	const Bool unseen = TheGameLogic->followsAIRules( AI_RULES_STEALTH_HUNT ) && movesUnseen( thief );
+
+	// Janis: a Hijacker is also a good first defense, against the first vehicle an enemy war factory sends for
+	// our oil or into our base. An enemy vehicle on our ground goes before any hunt, for every Hijacker.
+	if( TheGameLogic->followsAIRules( AI_RULES_STEALTH_HUNT ) )
+	{
+		Object *intruder = nullptr;
+		Real intruderDist = 0.0f;
+		for( Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject() )
+		{
+			if( obj->isEffectivelyDead() || !obj->isKindOf( KINDOF_VEHICLE ) || obj->isKindOf( KINDOF_AIRCRAFT ) ||
+				m_player->getRelationship( obj->getTeam() ) != ENEMIES || !maverickKnowsAbout( obj, me ) )
+				continue;
+			const Real d = wingDist( *obj->getPosition(), *from );
+			if( d > sqr( 1500.0f ) || (intruder && d >= intruderDist) || !ownGround( *obj->getPosition() ) ||
+				!TheActionManager->canHijackVehicle( thief, obj, CMD_FROM_AI ) )
+				continue;
+			intruder = obj;
+			intruderDist = d;
+		}
+		if( intruder )
+		{
+			ai->aiEnter( intruder, CMD_FROM_AI );
+			if( TheGlobalData->m_aiTrace )
+				printf( "GX_HIJACK_DEFEND %u %d %d %s\n", TheGameLogic->getFrame(), me, int(intruder->getID()), intruder->getTemplate()->getName().str() );
+			return;
+		}
+	}
 	if( TheGameLogic->followsAIRules( AI_RULES_HIJACK_DOZERS ) )
 	{
 		Real bestWorth = 0.0f;
@@ -480,8 +519,8 @@ void AIPlayer::doHijack()
 			const Real worth = (dozer ? 3000.0f : 2500.0f) - 0.5f * sqrtf( d );
 			if( d > sqr( 1600.0f ) || (target && worth <= bestWorth) || !TheActionManager->canHijackVehicle( thief, obj, CMD_FROM_AI ) )
 				continue;
-			Bool guarded = FALSE;
-			for( Object *g = TheGameLogic->getFirstObject(); g && !guarded; g = g->getNextObject() )
+			Bool guarded = unseen && (detectorNear( *obj->getPosition(), HIJACK_DETECTOR_GAP ) || !openGround( *obj->getPosition() ));
+			for( Object *g = TheGameLogic->getFirstObject(); !unseen && g && !guarded; g = g->getNextObject() )
 				guarded = g != obj && !g->isEffectivelyDead() && g->isKindOf( KINDOF_CAN_ATTACK ) && !g->isKindOf( KINDOF_DOZER ) &&
 					m_player->getRelationship( g->getTeam() ) == ENEMIES && maverickKnowsAbout( g, me ) &&
 					wingDist( *g->getPosition(), *obj->getPosition() ) < sqr( dozer ? 300.0f : 200.0f );
@@ -511,6 +550,8 @@ void AIPlayer::doHijack()
 		const Real d = sqr( obj->getPosition()->x - from->x ) + sqr( obj->getPosition()->y - from->y );
 		if( d > reachSqr )
 			continue;
+		if( unseen && (detectorNear( *obj->getPosition(), HIJACK_DETECTOR_GAP ) || !openGround( *obj->getPosition() )) )
+			continue;
 		if( TheActionManager->canHijackVehicle( thief, obj, CMD_FROM_AI ) && (target == nullptr || d < bestDistSqr) )
 		{
 			target = obj;
@@ -524,6 +565,27 @@ void AIPlayer::doHijack()
 		return;
 	}
 	Coord3D lurk;
+	if( unseen )
+	{
+		// Janis: safer in company. With an army of ours out in the field it walks behind it.
+		if( hijackerEscortSpot( thief, &lurk ) )
+		{
+			if( wingDist( lurk, *from ) > sqr( 150.0f ) )
+			{
+				ai->aiMoveToPosition( &lurk, CMD_FROM_AI );
+				if( TheGlobalData->m_aiTrace )
+					printf( "GX_HIJACK_ESCORT %u %d %d %.0f %.0f\n", TheGameLogic->getFrame(), me, int(thief->getID()), lurk.x, lurk.y );
+			}
+			return;
+		}
+		if( hijackerAmbushSpot( &lurk ) && wingDist( lurk, *from ) > sqr( 150.0f ) )
+		{
+			ai->aiMoveToPosition( &lurk, CMD_FROM_AI );
+			if( TheGlobalData->m_aiTrace )
+				printf( "GX_HIJACK_AMBUSH %u %d %d %.0f %.0f\n", TheGameLogic->getFrame(), me, int(thief->getID()), lurk.x, lurk.y );
+		}
+		return;
+	}
 	if( TheGameLogic->followsAIRules( AI_RULES_HIJACK_DOZERS ) && soleEnemyHasDozers() && hijackerLurkSpot( &lurk ) && wingDist( lurk, *from ) > sqr( 120.0f ) )
 	{
 		ai->aiMoveToPosition( &lurk, CMD_FROM_AI );

@@ -853,6 +853,8 @@ set(GAMEENGINE_SRC
     Source/GameLogic/AI/AIPlayerUnitAbilities.cpp
     Source/GameLogic/AI/AIPlayerHitAndRun.cpp
     Source/GameLogic/AI/AIPlayerSafeRoutes.cpp
+    Source/GameLogic/AI/AIPlayerTechnicalRaids.cpp
+    Source/GameLogic/AI/AIPlayerBattleBus.cpp
     Source/GameLogic/AI/AIPlayerBattlePlans.cpp
     Source/GameLogic/AI/AIPlayerForeignTech.cpp
     Source/GameLogic/AI/AIPlayerUnitTraits.cpp

@@ -44,6 +44,58 @@ Bool MaverickAI::maverickIsBound(Object *unit)
 			return slaved->getSlaverID() != INVALID_ID;
 	return FALSE;
 }
+// A unit of the field army whose only job is shooting at aircraft: no dozers, drones or a Stinger Site's soldiers.
+Bool MaverickAI::maverickIsMobileAA(Object *unit)
+{
+	return unit && unit->isKindOf(KINDOF_CAN_ATTACK) && !unit->isKindOf(KINDOF_STRUCTURE) && !unit->isKindOf(KINDOF_AIRCRAFT) &&
+	    !unit->isKindOf(KINDOF_DOZER) && !unit->isKindOf(KINDOF_HARVESTER) && !unit->isKindOf(KINDOF_DRONE) &&
+	    !unit->isKindOf(KINDOF_PROJECTILE) && maverickIsPureAASupport(unit) && !maverickIsBound(unit);
+}
+// GeneralsX @tweak ClaudeCode 20/12/2026 Janis: the Air Force wing values what slows the enemy most: a war
+// factory it can nearly destroy is worth a Raptor, two jets on a power plant are worth it when the way is safe,
+// and the advanced buildings and supply Chinooks are better targets than another tank.
+Int MaverickAI::wingWorth(const Object *target)
+{
+	if (strstr(target->getTemplate()->getName().str(), "Chinook"))
+		return 160;
+	if (!target->isKindOf(KINDOF_STRUCTURE) || target->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+		return 0;
+	return target->isKindOf(KINDOF_FS_WARFACTORY) ? 230 : target->isKindOf(KINDOF_FS_ADVANCED_TECH) ? 180 :
+	       target->isKindOf(KINDOF_FS_POWER) ? 170 : target->isKindOf(KINDOF_FS_SUPPLY_CENTER) ? 150 :
+	       target->isKindOf(KINDOF_FS_AIRFIELD) ? 140 : target->isKindOf(KINDOF_FS_BARRACKS) ? 120 : 0;
+}
+
+// Enough jets to take 85% of what is left of the target, by the damage one full load does to it.
+Int MaverickAI::wingJetsFor(Object *jet, const Object *target, Int fewest)
+{
+	Weapon *missiles = jet->getCurrentWeapon();
+	const BodyModuleInterface *body = target->getBodyModule();
+	const Real load = missiles ? missiles->estimateWeaponDamage(jet, target) * max(1, missiles->getClipSize()) : 0.0f;
+	return load > 0.0f && body ? max(fewest, (Int)ceilf(0.85f * body->getHealth() / load)) : 99;
+}
+
+// GeneralsX @tweak ClaudeCode 20/12/2026 Janis: an anti-air gun our ground army, or an ally's, is already fighting
+// does not keep the wing at home ('busy'), and those armies away from home ('front') let a few ready jets join
+// their attack on a building instead of waiting for a full raid.
+void MaverickAI::wingFronts(Player *player, const Coord3D &home, Object *const *aa, Int guns, Bool *busy, Coord3D *front, Int *fronts)
+{
+	Int around[64] = {};
+	for (Object *ally = TheGameLogic->getFirstObject(); ally; ally = ally->getNextObject())
+	{
+		if (ally->isEffectivelyDead() || ally->isContained() || ally->isKindOf(KINDOF_STRUCTURE) || ally->isKindOf(KINDOF_AIRCRAFT) ||
+		    ally->isKindOf(KINDOF_DOZER) || ally->isKindOf(KINDOF_HARVESTER) || !ally->isKindOf(KINDOF_CAN_ATTACK) ||
+		    (ally->getControllingPlayer() != player && player->getRelationship(ally->getTeam()) != ALLIES))
+			continue;
+		for (Int i = 0; i < guns; ++i)
+			if (wingDist(*ally->getPosition(), *aa[i]->getPosition()) < sqr(300.0f))
+				++around[i];
+		if (*fronts < 128 && wingDist(*ally->getPosition(), home) > sqr(1200.0f))
+			front[(*fronts)++] = *ally->getPosition();
+	}
+	for (Int i = 0; i < guns; ++i)
+		busy[i] = around[i] >= 3;
+}
+
 Bool MaverickAI::wingFinished(const Object *obj)
 {
 	return obj && !obj->isEffectivelyDead() && !obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) &&
@@ -123,6 +175,29 @@ Bool MaverickAI::maverickTemplateCanAttackAir( const ThingTemplate *tmpl )
 		}
 	}
 	return FALSE;
+}
+
+// Every anti-air weapon fires missiles that a point-defense laser can shoot down (Stinger, Patriot, rocket soldiers).
+Bool MaverickAI::maverickTemplateMissileAA( const ThingTemplate *tmpl )
+{
+	if( tmpl == nullptr )
+		return FALSE;
+	Bool any = FALSE;
+	const WeaponTemplateSetVector &sets = tmpl->getWeaponTemplateSets();
+	for( size_t s = 0; s < sets.size(); ++s )
+	{
+		for( Int slot = 0; slot < WEAPONSLOT_COUNT; ++slot )
+		{
+			const WeaponTemplate *wt = sets[s].getNth( (WeaponSlotType)slot );
+			if( wt == nullptr || (wt->getAntiMask() & WEAPON_ANTI_AIRBORNE_VEHICLE) == 0 )
+				continue;
+			const ThingTemplate *missile = wt->getProjectileTemplate();
+			if( missile == nullptr || !(missile->isKindOf( KINDOF_SMALL_MISSILE ) || missile->isKindOf( KINDOF_BALLISTIC_MISSILE )) )
+				return FALSE;
+			any = TRUE;
+		}
+	}
+	return any;
 }
 
 Bool MaverickAI::maverickTemplatePreferredAgainst( const ThingTemplate *tmpl, KindOfType kind )

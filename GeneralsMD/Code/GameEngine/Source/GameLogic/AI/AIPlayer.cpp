@@ -2085,6 +2085,7 @@ Bool AIPlayer::selectTeamToBuild()
 		const Bool earlyRushWindow = (now < (UnsignedInt)(240 * LOGICFRAMES_PER_SECOND));
 		// GeneralsX @feature Bluejanis 18/12/2026 Stealth GLA masses Quad Cannons: they hold air and infantry alike.
 		const Bool massQuads = TheGameLogic->followsAIRules(AI_RULES_MASS_STRIKES) && m_player->getSide() == "GLAStealthGeneral";
+		const Bool fieldFixes = TheGameLogic->followsAIRules(AI_RULES_FIELD_FIXES);
 		Int bestScore = -99999;
 		std::vector<TeamPrototype *> candArr;
 		std::vector<Int> candScores;
@@ -2108,7 +2109,11 @@ Bool AIPlayer::selectTeamToBuild()
 				if (ut->isKindOf(KINDOF_CAN_ATTACK) && !isHealer && !isPureAA)
 					hasGroundAttacker = TRUE;
 				if (maverickTemplateCanAttackAir(ut)) {
-					if (enemyAir > 0)
+					// GeneralsX @bugfix ClaudeCode 20/12/2026 Janis: with no limit the Superweapon General kept choosing
+					// Avenger teams and had 38 of them standing in its base. Enough guns for the aircraft seen is enough.
+					if (enemyAir > 0 && fieldFixes && myAntiAir >= enemyAir + 2)
+						score += strstr(ut->getName().str(), "Avenger") ? -30 * units : 0;
+					else if (enemyAir > 0)
 						score += (myAntiAir < 2 ? 45 : 25) * units;
 					else if (myAntiAir == 0 && now >= (UnsignedInt)(180 * LOGICFRAMES_PER_SECOND))
 						score += 10;
@@ -2133,6 +2138,9 @@ Bool AIPlayer::selectTeamToBuild()
 					score += 15;
 				if (massQuads && strstr(ut->getName().str(), "QuadCannon"))
 					score += 30 * units;
+				// Janis: late in the match Technicals die without a kill.
+				if (fieldFixes && now >= 7 * 60 * LOGICFRAMES_PER_SECOND && strstr(ut->getName().str(), "Technical"))
+					score -= 40 * units;
 				if (earlyRushWindow) {
 					if (ut->isKindOf(KINDOF_VEHICLE) && ut->isKindOf(KINDOF_CAN_ATTACK) && !ut->isKindOf(KINDOF_AIRCRAFT) &&
 						ut->calcCostToBuild(m_player) <= 1000)
@@ -3554,6 +3562,10 @@ void AIPlayer::update()
 		doForeignTech();
 		trainHijacker();
 		doBattlePlans();
+		doBattleBuses();
+		doTechnicalRaids();
+		doSalvage();
+		fixUnreachableGoals();
 		if (m_player->getSide().startsWith("GLA"))
 		{
 			doScudTunnels();

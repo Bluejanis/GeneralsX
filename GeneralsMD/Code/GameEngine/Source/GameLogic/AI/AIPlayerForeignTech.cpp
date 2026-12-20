@@ -86,6 +86,26 @@ void AIPlayer::manEmptyVehicles()
 	if ((now + 17 * m_player->getPlayerIndex()) % (2 * LOGICFRAMES_PER_SECOND) != 0)
 		return;
 	const Int me = m_player->getPlayerIndex();
+	// GeneralsX @bugfix ClaudeCode 20/12/2026 Janis: a crewed vehicle joins the team of the soldier who climbed in,
+	// often a team of one, and drove alone into an enemy base. In the default team it joins the next attack wave.
+	if (TheGameLogic->followsAIRules(AI_RULES_FIELD_FIXES))
+		for (Object *v = TheGameLogic->getFirstObject(); v; v = v->getNextObject())
+		{
+			Team *team = v->getTeam();
+			if (v->isEffectivelyDead() || v->getControllingPlayer() != m_player || !v->isKindOf(KINDOF_VEHICLE) ||
+			    v->isKindOf(KINDOF_AIRCRAFT) || v->isKindOf(KINDOF_DOZER) || !v->getAI() || !team ||
+			    team == m_player->getDefaultTeam() || !isForeign(v->getTemplate()))
+				continue;
+			Int others = 0;
+			for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
+				others += it.cur() != v && !it.cur()->isEffectivelyDead();
+			if (others)
+				continue;
+			v->setTeam(m_player->getDefaultTeam());
+			v->getAI()->aiIdle(CMD_FROM_AI);
+			if (TheGlobalData->m_aiTrace)
+				printf("GX_CREWTEAM %u %d %d %s\n", now, me, int(v->getID()), v->getTemplate()->getName().str());
+		}
 	for (Object *v = TheGameLogic->getFirstObject(); v; v = v->getNextObject())
 	{
 		// Drones of a dead owner count as unmanned too, but nobody can crew them.
@@ -369,4 +389,93 @@ Bool AIPlayer::hijackerLurkSpot(Coord3D *spot) const
 		spot->z = TheTerrainLogic->getGroundHeight(spot->x, spot->y);
 	}
 	return found;
+}
+
+// Where a hidden Hijacker waits while our army is home: at the edge of our base, toward the nearest enemy, where
+// attackers and passing vehicles come by.
+Bool AIPlayer::hijackerAmbushSpot(Coord3D *spot) const
+{
+	Bool found = FALSE;
+	Real best = 0.0f;
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		Player *p = ThePlayerList->getNthPlayer(i);
+		Coord3D start;
+		if (!p || p == m_player || !p->isPlayerActive() || !p->isPlayableSide() || m_player->getRelationship(p->getDefaultTeam()) != ENEMIES ||
+		    !maverickStartPositionLoc(p->getMpStartIndex(), &start))
+			continue;
+		const Real d = wingDist(start, m_baseCenter);
+		if (found && d >= best)
+			continue;
+		found = TRUE;
+		best = d;
+		*spot = maverickComputeOffsetToward(m_baseCenter, start, min(m_baseRadius + 300.0f, 0.4f * sqrtf(d)));
+		spot->z = TheTerrainLogic->getGroundHeight(spot->x, spot->y);
+	}
+	return found;
+}
+
+// Ground a hidden Hijacker may cross later in the game: our own base under attack, or open land with no known
+// enemy building near.
+Bool AIPlayer::openGround(const Coord3D &at) const
+{
+	if (ownGround(at))
+		return TRUE;
+	const Int me = m_player->getPlayerIndex();
+	// Beside an army of ours the guards are busy with it.
+	Int company = 0;
+	for (Object *o = TheGameLogic->getFirstObject(); o && company < 3; o = o->getNextObject())
+		if (o->getControllingPlayer() == m_player && !o->isEffectivelyDead() && o->isKindOf(KINDOF_CAN_ATTACK) && !o->isKindOf(KINDOF_STRUCTURE) &&
+		    !o->isKindOf(KINDOF_AIRCRAFT) && !o->isKindOf(KINDOF_DOZER) && wingDist(*o->getPosition(), at) < sqr(350.0f))
+			++company;
+	if (company >= 3)
+		return TRUE;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+		if (o->isKindOf(KINDOF_STRUCTURE) && !o->isEffectivelyDead() && m_player->getRelationship(o->getTeam()) == ENEMIES &&
+		    maverickKnowsAbout(o, me) && wingDist(*o->getPosition(), at) < sqr(450.0f))
+			return FALSE;
+	return TRUE;
+}
+
+// Our base, or the ground beside one of our buildings out in the field, such as an oil derrick.
+Bool AIPlayer::ownGround(const Coord3D &at) const
+{
+	if (wingDist(at, m_baseCenter) < sqr(m_baseRadius * 1.5f))
+		return TRUE;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+		if (o->getControllingPlayer() == m_player && o->isKindOf(KINDOF_STRUCTURE) && !o->isEffectivelyDead() &&
+		    wingDist(*o->getPosition(), at) < sqr(350.0f))
+			return TRUE;
+	return FALSE;
+}
+
+// Behind the biggest group of our combat units out in the field, four at least: on their side toward home.
+Bool AIPlayer::hijackerEscortSpot(const Object *thief, Coord3D *spot) const
+{
+	Object *units[64];
+	Int count = 0;
+	for (Object *o = TheGameLogic->getFirstObject(); o && count < 64; o = o->getNextObject())
+		if (o != thief && o->getControllingPlayer() == m_player && !o->isEffectivelyDead() && !o->isContained() && o->isKindOf(KINDOF_CAN_ATTACK) &&
+		    !o->isKindOf(KINDOF_STRUCTURE) && !o->isKindOf(KINDOF_AIRCRAFT) && !o->isKindOf(KINDOF_DOZER) &&
+		    wingDist(*o->getPosition(), m_baseCenter) > sqr(m_baseRadius * 2.0f))
+			units[count++] = o;
+	Int bestGroup = 0;
+	const Object *lead = nullptr;
+	for (Int i = 0; i < count; ++i)
+	{
+		Int group = 0;
+		for (Int j = 0; j < count; ++j)
+			if (wingDist(*units[i]->getPosition(), *units[j]->getPosition()) < sqr(300.0f))
+				++group;
+		if (group > bestGroup)
+		{
+			bestGroup = group;
+			lead = units[i];
+		}
+	}
+	if (!lead || bestGroup < 4)
+		return FALSE;
+	*spot = maverickComputeOffsetToward(*lead->getPosition(), m_baseCenter, 120.0f);
+	spot->z = TheTerrainLogic->getGroundHeight(spot->x, spot->y);
+	return TRUE;
 }

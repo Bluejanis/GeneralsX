@@ -519,7 +519,7 @@ void AIPlayer::trainCounters()
 			score += (style == 2 ? 2 : 1);
 		if (cash >= 6500 && t->isKindOf(KINDOF_INFANTRY) && (armorGap || airGap || maverickTemplatePreferredAgainst(t, KINDOF_VEHICLE)))
 			++score;
-		if (score <= 0)
+		if (score <= 0 || unwantedUnit(t))
 			continue;
 		Object *factory = findMaverickUnitFactory(t);
 		if (!factory)

@@ -321,6 +321,11 @@ void AIPlayer::doAdaptiveEconomy()
 				continue;
 			if( !sup->isKindOf( KINDOF_CASH_GENERATOR ) || sup->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) || sup->testStatus( OBJECT_STATUS_SOLD ) )
 				continue;
+			// GeneralsX @bugfix ClaudeCode 20/12/2026 Janis: inside the main base the defenses at its entrance cover the
+			// supply; a gun beside each Supply Center there is money not spent at the entrance.
+			if( !defendEntry && TheGameLogic->followsAIRules( AI_RULES_FIELD_FIXES ) &&
+			    sqr( sup->getPosition()->x - m_baseCenter.x ) + sqr( sup->getPosition()->y - m_baseCenter.y ) < sqr( m_baseRadius * 1.5f ) )
+				continue;
 
 			Bool hasDefense = FALSE;
 			const Coord3D *sPos = defendEntry ? &entry : sup->getPosition();

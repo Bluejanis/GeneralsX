@@ -387,7 +387,7 @@ void AISkirmishPlayer::onUnitProduced( Object *factory, Object *unit )
  */
 Bool AISkirmishPlayer::startTraining( WorkOrder *order, Bool busyOK, AsciiString teamName)
 {
-	if (enoughWingAA(order->m_thing))
+	if (enoughWingAA(order->m_thing) || unwantedUnit(order->m_thing))
 	{
 		order->m_numRequired = order->m_numCompleted;
 		return FALSE;
@@ -648,16 +648,63 @@ Bool AISkirmishPlayer::findBaseEntrance(Player *enemy, Coord3D *entrance, Coord3
 	const Int PATH_DIAMETER = 3;
 	std::vector<Coord3D> points;
 	Path *path = TheAI->pathfinder()->findGroundPath(enemyStart->getLocation(), &m_baseCenter, PATH_DIAMETER, false);
+	// GeneralsX @bugfix ClaudeCode 20/12/2026 Janis: both ends lie under a Command Center, and with no path the
+	// straight line to the enemy crossed a ridge on Twilight Flame. The ends move out onto open ground, and with no
+	// path at all there is no entrance to guess.
+	const Bool fieldFixes = TheGameLogic->followsAIRules(AI_RULES_FIELD_FIXES);
+	const auto toward = [](const Coord3D &a, const Coord3D &b, Real distance) {
+		Coord3D p = a;
+		const Real length = WWMath::Sqrt(sqr(b.x-a.x) + sqr(b.y-a.y));
+		if (length > distance) {
+			p.x += (b.x-a.x)*distance/length;
+			p.y += (b.y-a.y)*distance/length;
+		}
+		p.z = TheTerrainLogic->getGroundHeight(p.x, p.y);
+		return p;
+	};
+	for (Int step = 1; fieldFixes && !path && step <= 3; ++step) {
+		const Coord3D from = toward(*enemyStart->getLocation(), m_baseCenter, 90.0f*step);
+		const Coord3D to = toward(m_baseCenter, *enemyStart->getLocation(), 90.0f*step);
+		path = TheAI->pathfinder()->findGroundPath(&from, &to, PATH_DIAMETER, false);
+	}
 	if (path) {
 		for (PathNode *node = path->getFirstNode(); node; node = node->getNext())
 			points.push_back(*node->getPosition());
 		deleteInstance(path);
+	} else if (fieldFixes) {
+		return FALSE;
 	} else {
 		points.push_back(*enemyStart->getLocation());
 	}
 	points.push_back(m_baseCenter);
 
 	const Real maxDistance = m_baseRadius + TheAI->getAiData()->m_skirmishBaseDefenseExtraDistance;
+	// GeneralsX @bugfix ClaudeCode 20/12/2026 Janis: on Twilight Flame the way in passes a valley beside the
+	// base, behind a cliff, before it turns in. Walked from the enemy, the first point near the base was in that
+	// valley, and the defenses went to the cliff edge. Walked out from the base, the entrance is where the way
+	// leaves it.
+	if (TheGameLogic->followsAIRules(AI_RULES_FIELD_FIXES)) {
+		Coord3D inside = points.back();
+		for (size_t i = points.size() - 1; i > 0; --i) {
+			const Coord3D &from = points[i];
+			Coord2D step;
+			step.x = points[i-1].x - from.x;
+			step.y = points[i-1].y - from.y;
+			const Int count = REAL_TO_INT_CEIL(step.length()/(2*PATHFIND_CELL_SIZE_F));
+			for (Int k = 0; k < count; ++k) {
+				Coord3D pos = from;
+				pos.x += step.x*k/count;
+				pos.y += step.y*k/count;
+				if (sqr(pos.x-m_baseCenter.x) + sqr(pos.y-m_baseCenter.y) > sqr(maxDistance) || !isOnBaseLevel(&pos)) {
+					*entrance = inside;
+					*outside = pos;
+					return sqr(inside.x-m_baseCenter.x) + sqr(inside.y-m_baseCenter.y) > sqr(m_baseRadius*0.5f);
+				}
+				inside = pos;
+			}
+		}
+		return FALSE;
+	}
 	*outside = points.front();
 	for (size_t i = 1; i < points.size(); ++i) {
 		const Coord3D &from = points[i-1];
@@ -677,6 +724,27 @@ Bool AISkirmishPlayer::findBaseEntrance(Player *enemy, Coord3D *entrance, Coord3
 		}
 	}
 	return FALSE;
+}
+
+Bool AISkirmishPlayer::nearestEnemyEntrance(Coord3D *entrance) const
+{
+	Player *nearest = nullptr;
+	Real best = 0.0f;
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i) {
+		Player *player = ThePlayerList->getNthPlayer(i);
+		AsciiString name;
+		name.format("Player_%d_Start", player->getMpStartIndex()+1);
+		const Waypoint *start = TheTerrainLogic->getWaypointByName(name);
+		if (!start || !player->isPlayerActive() || m_player->getRelationship(player->getDefaultTeam()) != ENEMIES)
+			continue;
+		const Real d = sqr(start->getLocation()->x-m_baseCenter.x) + sqr(start->getLocation()->y-m_baseCenter.y);
+		if (!nearest || d < best) {
+			nearest = player;
+			best = d;
+		}
+	}
+	Coord3D outside;
+	return nearest && findBaseEntrance(nearest, entrance, &outside);
 }
 
 Int AISkirmishPlayer::countBaseDefensesNear(const Coord3D *pos, Real radius) const
@@ -788,6 +856,9 @@ void AISkirmishPlayer::buildAIBaseDefenseStructure(const AsciiString &thingName,
 	    (m_wingRole == WingFlank || isWingPocket()) && !m_player->getSide().startsWith("GLA"))) {
 		return;
 	}
+	Coord3D entrance;
+	const Bool atEntrance = !flank && TheGameLogic->followsAIRules(AI_RULES_FIELD_FIXES) && !TheGameLogic->isInSinglePlayerGame() &&
+	    nearestEnemyEntrance(&entrance);
 	do {
 		AsciiString pathLabel;
 		if (flank) {
@@ -802,7 +873,11 @@ void AISkirmishPlayer::buildAIBaseDefenseStructure(const AsciiString &thingName,
 
 		Coord3D goalPos = m_baseCenter;
 		Waypoint *way = TheTerrainLogic->getClosestWaypointOnPath( &goalPos, pathLabel );
-		if (way) {
+		// GeneralsX @bugfix ClaudeCode 20/12/2026 Janis: past the first three at the entrance, the front defenses
+		// faced the enemy across a cliff. They go round the way the enemy comes in.
+		if (atEntrance) {
+			goalPos = entrance;
+		} else if (way) {
 			goalPos = *way->getLocation();
 		} else {
 			if (flank) return;

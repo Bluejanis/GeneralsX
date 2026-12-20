@@ -282,7 +282,7 @@ void AIPlayer::commandTeams(const TacticsScan &scan)
 
 				// GeneralsX @feature fbraz3 01/12/2026 Combat transport loading (multi-slot, staging-friendly) and low-HP evacuation
 				ContainModuleInterface *contain = unit->getContain();
-				const Bool isCombatTransport = (contain != nullptr && contain->isPassengerAllowedToFire());
+				const Bool isCombatTransport = (contain != nullptr && contain->isPassengerAllowedToFire() && !loadsOwnBus( unit ));
 				if( isCombatTransport )
 				{
 					if( hpRatio < 0.20f && contain->getContainCount() > 0 )

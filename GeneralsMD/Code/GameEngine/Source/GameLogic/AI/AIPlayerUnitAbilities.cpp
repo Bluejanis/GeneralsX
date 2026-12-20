@@ -32,6 +32,9 @@ using namespace MaverickAI;
 
 namespace
 {
+// How far Jarmen Kell walks for a dozer, Overlord or Emperor.
+const Real KELL_HUNT_REACH = 1200.0f;
+
 enum AbilityKind
 {
 	ABILITY_NONE,
@@ -177,24 +180,40 @@ void AIPlayer::doUnitAbilities()
 	if (enemies.empty())
 		return;
 	const Bool stealDozers = TheGameLogic->followsAIRules(AI_RULES_HIT_AND_RUN);
+	// GeneralsX @feature ClaudeCode 20/12/2026 Janis: Jarmen Kell goes for dozers, Overlords and Emperors first. Hidden
+	// on the move, he walks up to one he knows of further away, round the stealth detectors.
+	const Bool hunt = TheGameLogic->followsAIRules(AI_RULES_STEALTH_HUNT);
 
 	for (Int c = 0; c < numCasters; ++c)
 	{
 		Object *unit = casters[c];
 		AIUpdateInterface *ai = unit->getAI();
-		// A unit on its way somewhere without a fight is travelling or retreating: leave it be.
-		if (ai->isMoving() && !ai->getCurrentVictim())
+		// A unit on its way somewhere without a fight is travelling or retreating: leave it be. A hidden Kell
+		// still snipes what he passes, and while he reloads he creeps up on the prize he is after.
+		const Bool travelling = ai->isMoving() && !ai->getCurrentVictim();
+		const Bool hiddenKell = hunt && movesUnseen(unit) && strstr(unit->getTemplate()->getName().str(), "JarmenKell");
+		if (travelling && !hiddenKell)
 			continue;
 		const Ability ability = readyAbility(unit);
 		if (ability.kind == ABILITY_NONE)
+		{
+			if (hiddenKell && ai->isIdle())
+				stalkPrize(unit);
 			continue;
+		}
 		const Coord3D &pos = *unit->getPosition();
 		const Real reach = ability.reach + 20.0f;
+		const Bool stalker = hunt && ability.kind == ABILITY_SHOT && movesUnseen(unit);
 		Object *best = nullptr;
 		Real bestWorth = 0.0f;
+		Bool bestFar = FALSE;
 		for (const Enemy &e : enemies)
 		{
-			if (wingDist(*e.obj->getPosition(), pos) > sqr(reach))
+			const Real distSqr = wingDist(*e.obj->getPosition(), pos);
+			const Bool prize = e.obj->isKindOf(KINDOF_DOZER) || strstr(e.obj->getTemplate()->getName().str(), "Overlord") ||
+			    strstr(e.obj->getTemplate()->getName().str(), "Emperor");
+			const Bool distant = distSqr > sqr(reach);
+			if (distant && (travelling || !(stalker && prize && distSqr < sqr(KELL_HUNT_REACH) && !detectorNear(*e.obj->getPosition(), 300.0f))))
 				continue;
 			Real worth = 0.0f;
 			switch (ability.kind)
@@ -210,6 +229,11 @@ void AIPlayer::doUnitAbilities()
 					// From 183 a sniped dozer is crewed by one of ours and builds its army's buildings for us.
 					if (worth > 0.0f && stealDozers && e.obj->isKindOf(KINDOF_DOZER))
 						worth *= 4.0f;
+					// An Overlord or Emperor is worth about as much as a dozer; one further away less, by the walk.
+					if (worth > 0.0f && hunt && prize && !e.obj->isKindOf(KINDOF_DOZER))
+						worth *= 2.0f;
+					if (distant)
+						worth -= sqrtf(distSqr);
 					break;
 				case ABILITY_LASER:
 					worth = e.vehicle ? e.worth : (e.structure ? e.worth * 0.5f : 0.0f);
@@ -220,10 +244,14 @@ void AIPlayer::doUnitAbilities()
 				default:
 					break;
 			}
-			if (worth > bestWorth)
+			// A vehicle worth a shot within reach goes first: the rifle reloads on the walk to the prize.
+			const Int rank = !distant && worth >= 400.0f ? 1 : 0;
+			const Int bestRank = best && !bestFar && bestWorth >= 400.0f ? 1 : 0;
+			if (worth > 0.0f && (rank > bestRank || (rank == bestRank && worth > bestWorth)))
 			{
 				best = e.obj;
 				bestWorth = worth;
+				bestFar = distant;
 			}
 		}
 		// A volley of rockets is worth a tank or a building, not a lone soldier.
@@ -236,6 +264,8 @@ void AIPlayer::doUnitAbilities()
 				continue;
 			unit->doCommandButtonAtPosition(ability.button, &at, CMD_FROM_AI);
 		}
+		else if (bestFar && (ai->getCurrentVictim() == best || ai->getGoalObject() == best || sneakTo(unit, at)))
+			continue;
 		else
 			unit->doCommandButtonAtObject(ability.button, best, CMD_FROM_AI);
 		if (TheGlobalData->m_aiTrace)
@@ -489,4 +519,40 @@ void AIPlayer::doLotusMissions()
 		printf("GX_LOTUS %u %d %d %s %d %s %.0f\n", now, me, int(lotus->getID()), bestButton == captureButton ? "capture" : "steal",
 		       int(best->getID()), best->getTemplate()->getName().str(), bestWorth);
 	m_strategy = "Lotus mission";
+}
+
+// Jarmen Kell reloading walks up to the best dozer, Overlord or Emperor within his hunting reach that no known
+// detector watches, round the detectors, and waits hidden next to it for his rifle.
+void AIPlayer::stalkPrize(Object *kell)
+{
+	const Int me = m_player->getPlayerIndex();
+	const Coord3D &pos = *kell->getPosition();
+	Object *prize = nullptr;
+	Real bestWorth = 0.0f;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (o->isEffectivelyDead() || !o->isKindOf(KINDOF_VEHICLE) || o->isAirborneTarget() ||
+		    m_player->getRelationship(o->getTeam()) != ENEMIES || !maverickKnowsAbout(o, me))
+			continue;
+		const Bool dozer = o->isKindOf(KINDOF_DOZER);
+		if (!dozer && !strstr(o->getTemplate()->getName().str(), "Overlord") && !strstr(o->getTemplate()->getName().str(), "Emperor"))
+			continue;
+		const Real distSqr = wingDist(*o->getPosition(), pos);
+		const Real worth = 4000.0f - sqrtf(distSqr);
+		if (distSqr < sqr(200.0f))
+			return;	// already beside one, waiting for the rifle
+		if (distSqr > sqr(KELL_HUNT_REACH) || worth <= bestWorth || detectorNear(*o->getPosition(), 300.0f))
+			continue;
+		prize = o;
+		bestWorth = worth;
+	}
+	if (!prize)
+		return;
+	Coord3D beside = maverickComputeOffsetToward(*prize->getPosition(), pos, 170.0f);
+	beside.z = TheTerrainLogic->getGroundHeight(beside.x, beside.y);
+	if (sneakTo(kell, beside))
+		return;
+	kell->getAI()->aiMoveToPosition(&beside, CMD_FROM_AI);
+	if (TheGlobalData->m_aiTrace)
+		printf("GX_KELL_STALK %u %d %d %d %s\n", TheGameLogic->getFrame(), me, int(kell->getID()), int(prize->getID()), prize->getTemplate()->getName().str());
 }

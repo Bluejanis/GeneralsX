@@ -678,6 +678,23 @@ void AIPlayer::doTactics()
 					const Coord3D *dest = maverickIsLongRangeSiege( availUnits[ i ] ) ? &waveSiegePos : &waveMoveTarget;
 					availUnits[ i ]->getAI()->aiAttackMoveToPosition( dest, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );
 				}
+				// GeneralsX @tweak ClaudeCode 20/12/2026 Janis: anti-air vehicles idle at home cover the wave against
+				// aircraft, one for every three attackers.
+				if( TheGameLogic->followsAIRules( AI_RULES_FIELD_FIXES ) )
+				{
+					Int escorts = launchCount / 3;
+					for( Object *aa = TheGameLogic->getFirstObject(); aa && escorts > 0; aa = aa->getNextObject() )
+					{
+						if( aa->isEffectivelyDead() || aa->isContained() || aa->getControllingPlayer() != m_player || !maverickIsMobileAA( aa ) ||
+						    !aa->getAI() || !aa->getAI()->isIdle() || aa->isKindOf( KINDOF_AIRCRAFT ) || aa->isKindOf( KINDOF_STRUCTURE ) ||
+						    maverickInTeamArray( aa->getTeam(), assemblingTeams, numAssembling ) || wingGuardAssigned( aa->getID() ) )
+							continue;
+						aa->getAI()->aiAttackMoveToPosition( &waveSiegePos, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );
+						--escorts;
+						if( TheGlobalData->m_aiTrace )
+							printf( "GX_AA_ESCORT %u %d %d %s\n", now, me, int( aa->getID() ), aa->getTemplate()->getName().str() );
+					}
+				}
 				m_strategy = push ? "Joining ally" : joint ? "Joint attack" : (rushOpening ? "Raiding economy" : "Attacking");
 				m_maverickLastRushFrame = now;
 			}

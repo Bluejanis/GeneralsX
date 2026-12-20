@@ -43,6 +43,32 @@ Bool AIPlayer::enoughWingAA(const ThingTemplate *unit) const
 	return FALSE;
 }
 
+// GeneralsX @bugfix ClaudeCode 20/12/2026 Janis: the Superweapon General had 38 Avengers standing in its base, money
+// that Humvees, Particle Cannons or Aurora Alphas would have used better; and late in the match Technicals die
+// without a kill. Avengers stop at two and one for every three enemy aircraft seen, eight at most.
+Bool AIPlayer::unwantedUnit(const ThingTemplate *unit) const
+{
+	if (!unit || !TheGameLogic->followsAIRules(AI_RULES_FIELD_FIXES))
+		return FALSE;
+	if (strstr(unit->getName().str(), "Technical") && TheGameLogic->getFrame() >= 7 * 60 * LOGICFRAMES_PER_SECOND)
+		return TRUE;
+	// Only the Avenger: rocket soldiers, Humvees and Quad Cannons also fight ground units and stay wanted.
+	if (!strstr(unit->getName().str(), "Avenger"))
+		return FALSE;
+	Int own = 0, aircraft = 0;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (o->isEffectivelyDead() || o->isKindOf(KINDOF_PROJECTILE))
+			continue;
+		if (o->getControllingPlayer() == m_player)
+			own += !o->isKindOf(KINDOF_STRUCTURE) && strstr(o->getTemplate()->getName().str(), "Avenger") != nullptr;
+		else if (o->isKindOf(KINDOF_AIRCRAFT) && m_player->getRelationship(o->getTeam()) == ENEMIES &&
+		         maverickKnowsAbout(o, m_player->getPlayerIndex()))
+			++aircraft;
+	}
+	return own >= min(8, 2 + aircraft / 3);
+}
+
 Bool AIPlayer::preferGattling(const ThingTemplate *unit) const
 {
 	if (!unit || !TheGameLogic->usesWingFormation() || m_wingRole != WingFlank ||

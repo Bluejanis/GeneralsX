@@ -5660,6 +5660,14 @@ void Object::doCommandButton( const CommandButton *commandButton, CommandSourceT
 	if (isDisabled())
 		return;
 
+	// GeneralsX @bugfix ClaudeCode 20/12/2026 Janis: the skirmish scripts set Hold the Line, and our AI then
+	// changes to Search and Destroy, which costs the time to pack up the first plan. The AI's choice alone counts.
+	if (cmdSource == CMD_FROM_SCRIPT && commandButton && commandButton->getSpecialPowerTemplate() &&
+	    commandButton->getSpecialPowerTemplate()->getSpecialPowerType() == SPECIAL_CHANGE_BATTLE_PLANS &&
+	    !BitIsSet(commandButton->getOptions(), OPTION_THREE) && TheGameLogic->followsAIRules(AI_RULES_FIELD_FIXES) &&
+	    getControllingPlayer() && getControllingPlayer()->isSkirmishAIPlayer())
+		return;
+
 	AIUpdateInterface *ai = getAIUpdateInterface();
 	if( commandButton )
 	{
