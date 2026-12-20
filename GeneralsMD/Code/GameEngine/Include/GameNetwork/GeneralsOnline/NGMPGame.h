@@ -107,6 +107,9 @@ private:
 	void applyLobbyMap(LobbyEntry& lobby);
 	AISettings getAISettings() const;
 	Bool applyAISettings(const uint8_t *teams, Bool &changed);
+	// GeneralsX @bugfix ClaudeCode 20/12/2026 The lobby service no longer keeps a Rush AI slot, so it stores
+	// a Maverick one. The host's lobby rules tell the players which of those are Rush.
+	Bool m_rushSlots[MAX_SLOTS] = {};
 	std::chrono::steady_clock::time_point m_nextLobbyRulesSend;
 	struct LobbyRuleAck
 	{
@@ -123,6 +126,9 @@ private:
 
 public:
 	NGMPGame();
+	// The slot state the lobby service is told: it knows no Rush AI.
+	static uint16_t serviceSlotState(SlotState state) { return static_cast<uint16_t>(state == SLOT_RUSH_AI ? SLOT_MAVERICK_AI : state); }
+	void setRushSlot(Int slot, Bool rush) { if (slot >= 0 && slot < MAX_SLOTS) m_rushSlots[slot] = rush; }
 	virtual ~NGMPGame();
 	virtual void reset(void);
 

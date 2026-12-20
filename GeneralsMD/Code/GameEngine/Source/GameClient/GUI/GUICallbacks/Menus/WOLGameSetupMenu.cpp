@@ -3357,7 +3357,9 @@ WindowMsgHandledType WOLGameSetupMenuSystem( GameWindow *window, UnsignedInt msg
 								  if (pLobbyInterface != nullptr)
 								  {
 									  pLobbyInterface->UpdateCurrentLobby_KickUser(0, name);
-									  pLobbyInterface->UpdateCurrentLobby_SetSlotState(i, static_cast<uint16_t>(selectedState));
+									  if (TheNGMPGame)
+										  TheNGMPGame->setRushSlot(i, selectedState == SLOT_RUSH_AI);
+									  pLobbyInterface->UpdateCurrentLobby_SetSlotState(i, NGMPGame::serviceSlotState(selectedState));
 								  }
 #endif
 								  WOLDisplaySlotList();
@@ -3378,7 +3380,9 @@ WindowMsgHandledType WOLGameSetupMenuSystem( GameWindow *window, UnsignedInt msg
 #if defined(SAGE_USE_NGMP)
 								  if (pLobbyInterface != nullptr)
 								  {
-									  pLobbyInterface->UpdateCurrentLobby_SetSlotState(i, static_cast<uint16_t>(selectedState));
+									  if (TheNGMPGame)
+										  TheNGMPGame->setRushSlot(i, selectedState == SLOT_RUSH_AI);
+									  pLobbyInterface->UpdateCurrentLobby_SetSlotState(i, NGMPGame::serviceSlotState(selectedState));
 								  }
 #endif
 								  WOLDisplaySlotList();
