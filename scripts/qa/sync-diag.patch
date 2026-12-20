@@ -1,3 +1,122 @@
+diff --git a/GeneralsMD/Code/GameEngine/Source/GameLogic/Object/Locomotor.cpp b/GeneralsMD/Code/GameEngine/Source/GameLogic/Object/Locomotor.cpp
+index f1694540a..19f48f63d 100644
+--- a/GeneralsMD/Code/GameEngine/Source/GameLogic/Object/Locomotor.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/GameLogic/Object/Locomotor.cpp
+@@ -30,6 +30,8 @@
+ 
+ // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
+ #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
++#include <float.h>
++#include <xmmintrin.h>
+ 
+ #include <climits>	// For INT_MAX on Linux
+ #define DEFINE_SURFACECATEGORY_NAMES
+@@ -1039,6 +1041,22 @@ void Locomotor::setPhysicsOptions(Object* obj)
+ }
+ 
+ //-------------------------------------------------------------------------------------------------
++
++// GXDIAG temporary
++static Bool gxWatchedLoco(const Object *o)
++{
++	static const char *from = getenv("GX_WATCH_FROM");
++	static const char *ids = getenv("GX_WATCH_IDS");
++	if (!TheGlobalData->m_aiTrace || !from || !ids)
++		return FALSE;
++	const UnsignedInt f = TheGameLogic->getFrame();
++	if (f < (UnsignedInt)atoi(from) || f > (UnsignedInt)atoi(from) + 120)
++		return FALSE;
++	char key[16];
++	snprintf(key, sizeof(key), ",%d,", int(o->getID()));
++	return strstr(ids, key) != nullptr;
++}
++
+ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalPos,
+ 																							 Real onPathDistToGoal, Real desiredSpeed, Bool *blocked)
+ {
+@@ -1164,6 +1182,11 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
+ 	}
+ 
+ 	Bool wasBraking = obj->getStatusBits().test( OBJECT_STATUS_BRAKING );
++	if (gxWatchedLoco(obj))
++		printf("GX_LOCO2 %u %d app %d airborne %d height %.5f layerH %.5f layer %d braking %d wasBraking %d allowAir %d maxSpeed %.5f braking %.5f vel %.5f %.5f %.5f flags %x\n",
++		       TheGameLogic->getFrame(), int(obj->getID()), int(m_template->m_appearance), int(treatAsAirborne), heightAboveSurface,
++		       TheTerrainLogic->getLayerHeight(pos.x, pos.y, obj->getLayer()), int(obj->getLayer()), int(getFlag(IS_BRAKING)), int(wasBraking),
++		       int(getAllowMotiveForceWhileAirborne()), maxSpeed, getBraking(), physics->getVelocity()->x, physics->getVelocity()->y, physics->getVelocity()->z, (unsigned)m_flags);
+ 
+ 	physics->setTurning(TURN_NONE);
+ 	if (getAllowMotiveForceWhileAirborne() || !treatAsAirborne)
+@@ -1277,6 +1300,14 @@ void Locomotor::moveTowardsPositionTreads(Object* obj, PhysicsBehavior *physics,
+ 	Real relAngle ;
+ 	PhysicsTurningType rotating = rotateTowardsPosition(obj, goalPos, &relAngle);
+ 	physics->setTurning(rotating);
++	if (gxWatchedLoco(obj))
++	{
++		unsigned int cw = 0;
++		_controlfp_s(&cw, 0, 0);
++		printf("GX_TREAD %u %d relAngle %a ori %a pos %a %a goal %a %a fwd %a dir %a %a rot %d mxcsr %08X cw %08X\n", TheGameLogic->getFrame(), int(obj->getID()),
++		       relAngle, obj->getOrientation(), obj->getPosition()->x, obj->getPosition()->y, goalPos.x, goalPos.y, physics->getForwardSpeed2D(),
++		       obj->getUnitDirectionVector2D()->x, obj->getUnitDirectionVector2D()->y, int(rotating), _mm_getcsr(), cw);
++	}
+ 
+ 	//
+ 	// Modulate speed according to turning. The more we have to turn, the slower we go
+diff --git a/GeneralsMD/Code/GameEngine/Source/GameLogic/Object/Update/AIUpdate.cpp b/GeneralsMD/Code/GameEngine/Source/GameLogic/Object/Update/AIUpdate.cpp
+index cb0d6cf35..85278311e 100644
+--- a/GeneralsMD/Code/GameEngine/Source/GameLogic/Object/Update/AIUpdate.cpp
++++ b/GeneralsMD/Code/GameEngine/Source/GameLogic/Object/Update/AIUpdate.cpp
+@@ -1428,11 +1428,31 @@ Bool AIUpdateInterface::needToRotate()
+ }
+ 
+ 
++
++// GXDIAG temporary: is this the watched object in the watched window?
++static Bool gxWatched(const Object *o)
++{
++	static const char *from = getenv("GX_WATCH_FROM");
++	static const char *ids = getenv("GX_WATCH_IDS");
++	if (!TheGlobalData->m_aiTrace || !from || !ids)
++		return FALSE;
++	const UnsignedInt f = TheGameLogic->getFrame();
++	if (f < (UnsignedInt)atoi(from) || f > (UnsignedInt)atoi(from) + 120)
++		return FALSE;
++	char key[16];
++	snprintf(key, sizeof(key), ",%d,", int(o->getID()));
++	return strstr(ids, key) != nullptr;
++}
++
+ //-------------------------------------------------------------------------------------------------
+ /* Returns TRUE if the physics collide should apply the force.  Normally not.
+ Also determines whether objects are blocked, and if so, if they are stuck.  jba.*/
+ Bool AIUpdateInterface::processCollision(PhysicsBehavior *physics, Object *other)
+ {
++	if (gxWatched(getObject()))
++		printf("GX_COLL %u %d other %d %s otherpos %.4f %.4f contained %d moving %d ground %d/%d ignoreUntil %u\n", TheGameLogic->getFrame(), int(getObject()->getID()),
++		       int(other->getID()), other->getTemplate()->getName().str(), other->getPosition()->x, other->getPosition()->y, int(other->isContained()),
++		       int(isMoving()), int(isDoingGroundMovement()), other->getAI() ? int(other->getAI()->isDoingGroundMovement()) : -1, m_ignoreCollisionsUntil);
+ 
+ #ifdef DO_UNIT_TIMINGS
+ 	return false;
+@@ -2149,6 +2169,9 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
+ 		m_blockedFrames = 0;
+ 	}
+ 
++	if (gxWatched(getObject()))
++		printf("GX_LOCO %u %d blockedFrames %d maxBlocked %.5f bump %.5f desired %.5f\n", TheGameLogic->getFrame(), int(getObject()->getID()),
++		       int(m_blockedFrames), m_curMaxBlockedSpeed, m_bumpSpeedLimit, m_desiredSpeed);
+ 	m_isBlocked = FALSE;
+ 
+ 	Bool blocked = m_blockedFrames > 0;
+@@ -2244,6 +2267,9 @@ UpdateSleepTime AIUpdateInterface::doLocomotor()
+ 							}
+ 						}
+ 
++						if (gxWatched(getObject()))
++							printf("GX_PATHPT %u %d goal %.5f %.5f %.5f dist %.5f extra %.5f speed %.5f blocked %d ground %d\n", TheGameLogic->getFrame(), int(getObject()->getID()),
++							       goalPos.x, goalPos.y, goalPos.z, onPathDistToGoal, getPathExtraDistance(), speed, int(blocked), int(isDoingGroundMovement()));
+ 						m_curLocomotor->locoUpdate_moveTowardsPosition(getObject(), goalPos,
+ 							onPathDistToGoal+getPathExtraDistance(), speed, &blocked);
+ 
 diff --git a/GeneralsMD/Code/GameEngine/Source/GameLogic/System/GameLogic.cpp b/GeneralsMD/Code/GameEngine/Source/GameLogic/System/GameLogic.cpp
 index d869ddbc7..bc14f4de8 100644
 --- a/GeneralsMD/Code/GameEngine/Source/GameLogic/System/GameLogic.cpp
