@@ -554,8 +554,9 @@ Bool AIPlayer::rearSpot(Real behind, Real side, Coord3D *spot) const
 }
 
 // GeneralsX @feature Codex 16/12/2026 Reinvest in a faction's renewable income as the match progresses.
-// TRUE while the AI holds its money back for renewable income (from the steady economy rules on).
-Bool AIPlayer::investInSecondaryIncome()
+// TRUE while the AI holds its money back for renewable income (from the steady economy rules on); hold, if given,
+// receives the price it holds back.
+Bool AIPlayer::investInSecondaryIncome(Int *hold)
 {
 	const UnsignedInt minute = TheGameLogic->getFrame() / (60u * LOGICFRAMES_PER_SECOND);
 	const Bool adaptive = TheGameLogic->usesTeamStrategy();
@@ -696,6 +697,13 @@ Bool AIPlayer::investInSecondaryIncome()
 	    (left == 0 && 2 * cash < UnsignedInt(savingFor->calcCostToBuild(m_player))) ||
 	    armedValueNear(m_baseCenter, max(300.0f, 1.5f * m_baseRadius), FALSE) > 0)
 		return FALSE;
+	// GeneralsX @feature ClaudeCode 22/12/2026 Janis: income and army both, all the time, also against stronger armies:
+	// without income an AI runs dry and loses anyway. The units keep training on what is not held back, and a building
+	// is saved for only while a builder is free to put it down at once.
+	if (TheGameLogic->followsAIRules(AI_RULES_INCOME_WITH_ARMY) && !savingFor->isKindOf(KINDOF_MONEY_HACKER) && !idleBuilder())
+		return FALSE;
+	if (hold)
+		*hold = savingFor->calcCostToBuild(m_player);
 	if (TheGlobalData->m_aiTrace)
 		printf("GX_INCOME_SAVE %u %d %s %u %d\n", TheGameLogic->getFrame(), m_player->getPlayerIndex(), savingFor->getName().str(), cash, left);
 	return TRUE;

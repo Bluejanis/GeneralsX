@@ -3731,6 +3731,7 @@ void AIPlayer::update()
 				digOilTunnels();
 		}
 		bringStolenDozersHome();
+		tendPowerPlants();
 		doHijack();
 		doUnitAbilities();
 		doLotusMissions();
@@ -4052,7 +4053,7 @@ void AIPlayer::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 18;
+	XferVersion currentVersion = 19;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -4394,6 +4395,8 @@ void AIPlayer::xfer( Xfer *xfer )
 			xfer->xferCoord3D(&visit.point);xfer->xferUnsignedInt(&visit.frame);
 		}
 	}
+	if (version >= 19)
+		xfer->xferInt(&m_incomeHold);
 }
 
 // ------------------------------------------------------------------------------------------------

@@ -161,6 +161,21 @@ void AIPlayer::manEmptyVehicles()
 	}
 }
 
+// GeneralsX @feature ClaudeCode 22/12/2026 Janis: another army's Command Center opens all of its technology, worth its
+// price only with plenty of money to spare. On maps of four players and more, where captures come more often, a
+// little less is enough.
+static Bool spareForHq(const Player *me, const ThingTemplate *hq)
+{
+	Int players = 0;
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		const Player *p = ThePlayerList->getNthPlayer(i);
+		if (p->isPlayableSide() && p->isPlayerActive())
+			++players;
+	}
+	return Int(me->getMoney()->countMoney()) >= hq->calcCostToBuild(me) + (players >= 4 ? 3000 : 6000);
+}
+
 void AIPlayer::doForeignTech()
 {
 	if (!TheGameLogic->followsAIRules(AI_RULES_HIT_AND_RUN) || !m_baseCenterSet)
@@ -192,6 +207,12 @@ void AIPlayer::doForeignTech()
 	// Janis: the foreign worker only puts the sites down, which takes money and a moment, and moves on;
 	// our own workers at home finish them (any worker of ours may finish another army's building).
 	const Bool sites = TheGameLogic->followsAIRules(AI_RULES_FOREIGN_SITES);
+	const Bool homeSites = TheGameLogic->followsAIRules(AI_RULES_STOLEN_DOZER_SITES);
+	Int ownWorkers = 0;
+	if (homeSites)
+		for (Object *d = TheGameLogic->getFirstObject(); d; d = d->getNextObject())
+			ownWorkers += d->getControllingPlayer() == m_player && !d->isEffectivelyDead() && d->isKindOf(KINDOF_DOZER) &&
+			    !isForeign(d->getTemplate());
 	Int unfinished = 0;
 	if (sites)
 	{
@@ -217,11 +238,24 @@ void AIPlayer::doForeignTech()
 			for (Object *d = TheGameLogic->getFirstObject(); d; d = d->getNextObject())
 			{
 				DozerAIInterface *dz = d->getControllingPlayer() == m_player && !d->isEffectivelyDead() && !d->isDisabled() &&
-				    d->getID() != m_scudWorker && !isForeign(d->getTemplate()) && d->getAI() ? d->getAI()->getDozerAIInterface() : nullptr;
+				    d->getID() != m_scudWorker && (!isForeign(d->getTemplate()) || (homeSites && !ownWorkers)) && d->getAI() ?
+				    d->getAI()->getDozerAIInterface() : nullptr;
 				if (dz && d->getAI()->isIdle() && !dz->isAnyTaskPending() &&
 				    (!finisher || wingDist(*d->getPosition(), *site->getPosition()) < wingDist(*finisher->getPosition(), *site->getPosition())))
 					finisher = d;
 			}
+			// GeneralsX @feature ClaudeCode 22/12/2026 Janis: a worker always finishes what the foreign Dozer laid out.
+			// With none idle, the nearest one that is not building takes it (one repairing or on its way somewhere).
+			if (!finisher && homeSites)
+				for (Object *d = TheGameLogic->getFirstObject(); d; d = d->getNextObject())
+				{
+					DozerAIInterface *dz = d->getControllingPlayer() == m_player && !d->isEffectivelyDead() && !d->isDisabled() &&
+					    d->getID() != m_scudWorker && !isForeign(d->getTemplate()) && !d->isKindOf(KINDOF_HARVESTER) && d->getAI() ?
+					    d->getAI()->getDozerAIInterface() : nullptr;
+					if (dz && dz->getCurrentTask() != DOZER_TASK_BUILD && dz->getTaskTarget(DOZER_TASK_BUILD) == INVALID_ID &&
+					    (!finisher || wingDist(*d->getPosition(), *site->getPosition()) < wingDist(*finisher->getPosition(), *site->getPosition())))
+						finisher = d;
+				}
 			if (finisher && TheActionManager->canResumeConstructionOf(finisher, site, CMD_FROM_AI))
 			{
 				finisher->getAI()->aiResumeConstruction(site, CMD_FROM_AI);
@@ -248,6 +282,9 @@ void AIPlayer::doForeignTech()
 			// From the sites rules it also leaves a site it is building for the next one, two at most at a time.
 			const Bool placing = sites && dozer->getCurrentTask() == DOZER_TASK_BUILD && unfinished < 2;
 			if (!placing && (dozer->isAnyTaskPending() || !ai->isIdle()))
+				continue;
+			// It no longer waits at its own site, so the two at a time count for the idle Dozer too.
+			if (homeSites && ownWorkers && unfinished >= 2)
 				continue;
 			const ThingTemplate *best = nullptr;
 			Int bestRank = 0;
@@ -282,9 +319,10 @@ void AIPlayer::doForeignTech()
 				    s->isKindOf(KINDOF_FS_AIRFIELD) ? 3 :
 				    !later ? 0 :
 				    s->isKindOf(KINDOF_FS_BARRACKS) ? 2 : 1;
-				// Janis: first that army's Command Center, then its power plant.
+				// Janis: first that army's Command Center, then its power plant. With the home sites rules the Command
+				// Center only with money to spare, the power plant first.
 				const Int siteRank = !sites || own ? rank :
-				    s->isKindOf(KINDOF_COMMANDCENTER) ? 10 :
+				    s->isKindOf(KINDOF_COMMANDCENTER) ? (homeSites && !spareForHq(m_player, s) ? rank : 10) :
 				    s->isKindOf(KINDOF_FS_POWER) && !supply ? 9 :
 				    s->isKindOf(KINDOF_FS_BASE_DEFENSE) ? (later ? 1 : 0) :	// Patriot and Firebase also count as technology
 				    rank;
@@ -296,6 +334,10 @@ void AIPlayer::doForeignTech()
 			}
 			if (best && digTunnelNear(o, best, m_baseCenter, 220.0f, 520.0f))
 			{
+				// GeneralsX @feature ClaudeCode 22/12/2026 Janis: the foreign Dozer does not drive to its site; a worker of
+				// ours finishes it, and the Dozer is free for the next one. Without a worker of our own it builds itself.
+				if (homeSites && ownWorkers)
+					dozer->cancelTask(DOZER_TASK_BUILD);
 				if (TheGlobalData->m_aiTrace)
 					printf("GX_FOREIGN_BUILD %u %d %d %s\n", now, me, int(o->getID()), best->getName().str());
 				m_strategy = "Foreign tech";
@@ -375,13 +417,18 @@ void AIPlayer::bringStolenDozersHome()
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if ((now + 7 * m_player->getPlayerIndex()) % (LOGICFRAMES_PER_SECOND / 2) != 0)
 		return;
+	// From the home sites rules home is the base itself: beside a forward building of ours the Dozer sat idle at the
+	// front until money came for its next building, and was killed there.
+	const Bool baseOnly = TheGameLogic->followsAIRules(AI_RULES_STOLEN_DOZER_SITES);
 	for (Object *d = TheGameLogic->getFirstObject(); d; d = d->getNextObject())
 	{
 		AIUpdateInterface *ai = d->getAI();
 		if (d->getControllingPlayer() != m_player || d->isEffectivelyDead() || !d->isKindOf(KINDOF_DOZER) || !ai || d->isDisabled() ||
-		    !isForeign(d->getTemplate()) || !ai->isIdle() || ownGround(*d->getPosition()))
+		    !isForeign(d->getTemplate()) || !ai->isIdle() ||
+		    (baseOnly ? wingDist(*d->getPosition(), m_baseCenter) < sqr(1.5f * m_baseRadius) : ownGround(*d->getPosition())))
 			continue;
 		const Coord3D &at = *d->getPosition();
+		layHomeSites(d);
 		Coord3D out;
 		if ((m_influence.enemyAt(at.x, at.y) > 0.0f || armedValueNear(at, 400.0f, FALSE) > 0) && fallbackPoint(d, m_baseCenter, &out))
 		{
@@ -394,6 +441,54 @@ void AIPlayer::bringStolenDozersHome()
 		if (TheGlobalData->m_aiTrace)
 			printf("GX_STOLEN_DOZER_HOME %u %d %d %.0f %.0f\n", now, m_player->getPlayerIndex(), int(d->getID()), at.x, at.y);
 	}
+}
+
+// GeneralsX @feature ClaudeCode 22/12/2026 Janis: a stolen Dozer lays out its army's power plant at home before it
+// leaves, and with money to spare its Command Center too. A site exists from the moment it is laid out, so our own
+// workers finish it whether the Dozer gets home or is destroyed on the way. The Dozer then drops the build order and
+// takes the safe way home instead of driving straight to the site.
+Bool AIPlayer::layHomeSites(Object *dozer)
+{
+	if (!TheGameLogic->followsAIRules(AI_RULES_STOLEN_DOZER_SITES))
+		return FALSE;
+	const CommandSet *set = TheControlBar->findCommandSet(dozer->getCommandSetString());
+	DozerAIInterface *dz = dozer->getAI() ? dozer->getAI()->getDozerAIInterface() : nullptr;
+	if (!set || !dz)
+		return FALSE;
+	const ThingTemplate *plant = nullptr, *hq = nullptr;
+	for (Int i = 0; i < MAX_COMMANDS_PER_SET; ++i)
+	{
+		const CommandButton *button = set->getCommandButton(i);
+		const ThingTemplate *s = button ? button->getThingTemplate() : nullptr;
+		if (!s || button->getCommandType() != GUI_COMMAND_DOZER_CONSTRUCT || TheBuildAssistant->canMakeUnit(dozer, s) != CANMAKE_OK)
+			continue;
+		if (s->isKindOf(KINDOF_COMMANDCENTER))
+			hq = s;
+		else if (s->isKindOf(KINDOF_FS_POWER) && !s->isKindOf(KINDOF_FS_SUPPLY_CENTER) && !s->isKindOf(KINDOF_CASH_GENERATOR) &&
+		         s->getEnergyProduction() > 0)
+			plant = s;
+	}
+	auto owned = [this](const ThingTemplate *t) {
+		Int count = 0;
+		m_player->countObjectsByThingTemplate(1, &t, TRUE, &count, FALSE);
+		return count;
+	};
+	const UnsignedInt now = TheGameLogic->getFrame();
+	Bool placed = FALSE;
+	for (const ThingTemplate *site : { plant, hq })
+	{
+		if (!site || owned(site) || (site == hq && !spareForHq(m_player, hq)) ||
+		    Int(m_player->getMoney()->countMoney()) < site->calcCostToBuild(m_player) + 300 ||
+		    !digTunnelNear(dozer, site, m_baseCenter, 220.0f, 520.0f))
+			continue;
+		placed = TRUE;
+		if (TheGlobalData->m_aiTrace)
+			printf("GX_STOLEN_DOZER_SITE %u %d %d %s %u\n", now, m_player->getPlayerIndex(), int(dozer->getID()),
+			       site->getName().str(), m_player->getMoney()->countMoney());
+	}
+	if (placed)
+		dz->cancelTask(DOZER_TASK_BUILD);
+	return placed;
 }
 
 // GeneralsX @feature ClaudeCode 19/12/2026 Janis: GLA steals dozers with a Hijacker from the barracks, easier

@@ -298,7 +298,7 @@ protected:
 	void queueScout();
 	const ThingTemplate *cheapestScoutTemplate();
 	void doAdaptiveEconomy();
-	void trainCounters();
+	void trainCounters(UnsignedInt held = 0);
 	void doRushOpening();
 	void updateWing();
 	void prepareSneakAttack();
@@ -497,12 +497,17 @@ protected:
 	Int rushWarFactoryLimit();
 	void queueRushStructure(KindOfType kind, Int goal);
 	Bool queueRushUnit(const char *unitSuffix);
-	Bool investInSecondaryIncome();
+	Bool investInSecondaryIncome(Int *hold = nullptr);
 	void placeHackers();
 	Int suppliesLeft() const;
 	Bool rearSpot(Real behind, Real side, Coord3D *spot) const;
 	void addBusyBuilder();
 	void bringStolenDozersHome();
+	Bool layHomeSites(Object *dozer);
+	Bool idleBuilder() const;
+	Int powerPlantHold() const;
+	void tendPowerPlants();
+	Int m_incomeHold = 0;	///< money units leave for the next income building or power plant
 	void buildSpecificBuildingNearPosition(const AsciiString &thingName, const Coord3D *location);
 	void rebuildInfluence();
 	void doTactics();

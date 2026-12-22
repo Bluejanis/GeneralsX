@@ -119,5 +119,12 @@ enum AIRules
 	// GeneralsX @feature ClaudeCode 22/12/2026 Janis: spare power before it runs short, a third builder when builders and
 	// factories are all busy and money is left, and renewable income in place before the supplies run out.
 	AI_RULES_STEADY_ECONOMY,
-	AI_RULES_CURRENT = AI_RULES_STEADY_ECONOMY
+	// GeneralsX @feature ClaudeCode 22/12/2026 Janis: a stolen Dozer lays out a power plant at home at once (and with plenty
+	// of money a Command Center), for our workers to finish whether it gets home or not.
+	AI_RULES_STOLEN_DOZER_SITES,
+	// GeneralsX @feature ClaudeCode 22/12/2026 Janis: keep an army while saving for income, save only with a free builder,
+	// also for power plants, and use Control Rods and Overcharge. A sold Command Center comes back once a general's
+	// power that is fired from it has been bought.
+	AI_RULES_INCOME_WITH_ARMY,
+	AI_RULES_CURRENT = AI_RULES_INCOME_WITH_ARMY
 };

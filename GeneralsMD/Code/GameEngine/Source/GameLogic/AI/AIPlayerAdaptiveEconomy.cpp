@@ -22,8 +22,126 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "MaverickAI.h"
+#include "Common/Upgrade.h"
+#include "GameLogic/Module/OverchargeBehavior.h"
+#include "GameLogic/Module/UpgradeModule.h"
 
 using namespace MaverickAI;
+
+// GeneralsX @feature ClaudeCode 22/12/2026 A builder of ours with nothing to do, that could put a building down now.
+Bool AIPlayer::idleBuilder() const
+{
+	for (Object *d = TheGameLogic->getFirstObject(); d; d = d->getNextObject())
+	{
+		if (d->getControllingPlayer() != m_player || d->isEffectivelyDead() || !d->isKindOf(KINDOF_DOZER) || d->isDisabled() ||
+		    d->getID() == m_scudWorker || isForeign(d->getTemplate()) || !d->getAI())
+			continue;
+		DozerAIInterface *dozer = d->getAI()->getDozerAIInterface();
+		if (dozer && d->getAI()->isIdle() && !dozer->isAnyTaskPending())
+			return TRUE;
+	}
+	return FALSE;
+}
+
+// GeneralsX @feature ClaudeCode 22/12/2026 Janis: short power slows production and switches off defenses and
+// superweapons. While a builder is free and the power, counting plants under construction, falls short, the price
+// of the cheapest power plant is kept from the units. GLA has no power of its own to keep.
+Int AIPlayer::powerPlantHold() const
+{
+	const Energy *energy = m_player->getEnergy();
+	if (!TheGameLogic->followsAIRules(AI_RULES_INCOME_WITH_ARMY) || m_player->getSide().startsWith("GLA") ||
+	    energy->getConsumption() < 10)
+		return 0;
+	Int pending = 0, demand = 0;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (o->getControllingPlayer() != m_player || o->isEffectivelyDead() || !o->isKindOf(KINDOF_STRUCTURE) ||
+		    !o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+			continue;
+		const Int power = o->getTemplate()->getEnergyProduction();
+		if (power > 0) pending += power;
+		else demand -= power;
+	}
+	if (pending > 0 || energy->getProduction() - energy->getConsumption() - demand >= 0 || !idleBuilder())
+		return 0;
+	Int cheapest = 0;
+	for (const ThingTemplate *t = TheThingFactory->firstTemplate(); t; t = t->friend_getNextTemplate())
+	{
+		if (!t->isKindOf(KINDOF_FS_POWER) || t->isKindOf(KINDOF_CASH_GENERATOR) || t->isKindOf(KINDOF_FS_SUPPLY_CENTER) ||
+		    t->getEnergyProduction() <= 0 || !m_player->canBuild(t))
+			continue;
+		const Int cost = t->calcCostToBuild(m_player);
+		if (cost > 0 && (!cheapest || cost < cheapest))
+			cheapest = cost;
+	}
+	return cheapest;
+}
+
+// GeneralsX @feature ClaudeCode 22/12/2026 Janis: power plant upgrades help too. The USA Control Rods give a plant more
+// power for less than a new one; the Chinese reactor's Overcharge bridges a shortage until a new plant stands, and is
+// switched off again once the power suffices without it, as it wears the reactor down.
+void AIPlayer::tendPowerPlants()
+{
+	if (!TheGameLogic->followsAIRules(AI_RULES_INCOME_WITH_ARMY) || TheGameLogic->isInSinglePlayerGame())
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if ((now + 11 * m_player->getPlayerIndex()) % (2 * LOGICFRAMES_PER_SECOND) != 0)
+		return;
+	const Energy *energy = m_player->getEnergy();
+	if (energy->getConsumption() == 0)
+		return;
+	const Int me = m_player->getPlayerIndex();
+	static const NameKeyType powerPlantUpgrade = NAMEKEY("PowerPlantUpgrade");
+	Bool upgraded = FALSE, toggled = FALSE;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (o->getControllingPlayer() != m_player || o->isEffectivelyDead() || !o->isKindOf(KINDOF_FS_POWER) ||
+		    o->isKindOf(KINDOF_CASH_GENERATOR) || o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) ||
+		    o->testStatus(OBJECT_STATUS_SOLD) || o->isDisabled())
+			continue;
+		const Int surplus = energy->getProduction() - energy->getConsumption();
+		for (BehaviorModule **module = o->getBehaviorModules(); *module && !toggled; ++module)
+		{
+			OverchargeBehaviorInterface *overcharge = (*module)->getOverchargeBehaviorInterface();
+			if (!overcharge)
+				continue;
+			const BodyModuleInterface *body = o->getBodyModule();
+			const Bool healthy = body && body->getHealth() >= 0.75f * body->getMaxHealth();
+			const Bool on = overcharge->isOverchargeActive();
+			if (on == (surplus - (on ? o->getTemplate()->getEnergyBonus() : 0) < 0 && healthy))
+				continue;
+			overcharge->enable(!on);
+			toggled = TRUE;
+			if (TheGlobalData->m_aiTrace)
+				printf("GX_OVERCHARGE %u %d %d %d %d\n", now, me, int(o->getID()), int(!on), surplus);
+		}
+		ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
+		const CommandSet *set = TheControlBar->findCommandSet(o->getCommandSetString());
+		if (upgraded || !pu || !set || pu->getProductionCount() > 0 || energy->getConsumption() < 10)
+			continue;
+		const UnsignedInt cash = m_player->getMoney()->countMoney();
+		for (Int i = 0; i < MAX_COMMANDS_PER_SET && !upgraded; ++i)
+		{
+			const CommandButton *button = set->getCommandButton(i);
+			const UpgradeTemplate *upgrade = button && button->getCommandType() == GUI_COMMAND_OBJECT_UPGRADE ? button->getUpgradeTemplate() : nullptr;
+			if (!upgrade || o->hasUpgrade(upgrade) || cash < UnsignedInt(upgrade->calcCostToBuild(m_player)) + (surplus < 0 ? 0u : 1000u))
+				continue;
+			// Only an upgrade that raises the plant's power: the Chinese plant also offers the Mines.
+			Bool morePower = FALSE;
+			for (BehaviorModule **module = o->getBehaviorModules(); *module && !morePower; ++module)
+				morePower = (*module)->getModuleNameKey() == powerPlantUpgrade && (*module)->getUpgrade() &&
+				    (*module)->getUpgrade()->wouldUpgrade(upgrade->getUpgradeMask());
+			if (!morePower)
+				continue;
+			if (pu->queueUpgrade(upgrade))
+			{
+				upgraded = TRUE;
+				if (TheGlobalData->m_aiTrace)
+					printf("GX_POWER_UPGRADE %u %d %d %s %u %d\n", now, me, int(o->getID()), upgrade->getUpgradeName().str(), cash, surplus);
+			}
+		}
+	}
+}
 
 // GeneralsX @feature ClaudeCode 22/12/2026 Janis: when the builders are all busy, the War Factories and Barracks are all
 // training and money is still left, another builder pays, up to three: the next building need not wait.
@@ -78,7 +196,7 @@ void AIPlayer::doAdaptiveEconomy()
 		// Keep production moving between the more expensive expansion checks.
 		if (m_wingRole!=WingPocket && adaptive && isMaverickAI() && excess && !TheGameLogic->isNoRushEconomyPhase() &&
 			m_expansionTimer % (2 * LOGICFRAMES_PER_SECOND) == 0)
-			trainCounters();
+			trainCounters(m_incomeHold);
 		return;
 	}
 	m_expansionTimer = (adaptive && (excess || preparingArmy()) ? 6 : 15) * LOGICFRAMES_PER_SECOND;
@@ -88,6 +206,54 @@ void AIPlayer::doAdaptiveEconomy()
 
 	if( !m_influence.isBuilt() )
 		rebuildInfluence();
+
+	// GeneralsX @feature ClaudeCode 22/12/2026 Janis: the rush opening sells the Command Center, as human rushers do,
+	// and like them the AI builds it again once a general's power it has bought is fired from there. Until a builder
+	// can put it down, the units leave its price in the bank.
+	UnsignedInt hqHold = 0;
+	if (TheGameLogic->followsAIRules(AI_RULES_INCOME_WITH_ARMY) && isMaverickAI() && !TheGameLogic->isInSinglePlayerGame() &&
+	    m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_COMMANDCENTER), KINDOFMASK_NONE) == 0)
+	{
+		Object *builder = nullptr;
+		for (Object *o = TheGameLogic->getFirstObject(); o && !builder; o = o->getNextObject())
+			if (o->getControllingPlayer() == m_player && !o->isEffectivelyDead() && o->isKindOf(KINDOF_DOZER) && !isForeign(o->getTemplate()))
+				builder = o;
+		const CommandSet *menu = builder ? TheControlBar->findCommandSet(builder->getCommandSetString()) : nullptr;
+		const ThingTemplate *hq = nullptr;
+		for (Int i = 0; menu && i < MAX_COMMANDS_PER_SET && !hq; ++i)
+		{
+			const CommandButton *button = menu->getCommandButton(i);
+			const ThingTemplate *t = button && button->getCommandType() == GUI_COMMAND_DOZER_CONSTRUCT ? button->getThingTemplate() : nullptr;
+			if (t && t->isKindOf(KINDOF_COMMANDCENTER) && m_player->canBuild(t))
+				hq = t;
+		}
+		// A power we own the promotion for, in the Command Center's own menu.
+		const CommandSet *powers = hq ? TheControlBar->findCommandSet(hq->friend_getCommandSetString()) : nullptr;
+		const SpecialPowerTemplate *needed = nullptr;
+		for (Int i = 0; powers && i < MAX_COMMANDS_PER_SET && !needed; ++i)
+		{
+			const CommandButton *button = powers->getCommandButton(i);
+			const SpecialPowerTemplate *power = button ? button->getSpecialPowerTemplate() : nullptr;
+			if (power && power->getRequiredScience() != SCIENCE_INVALID && m_player->hasScience(power->getRequiredScience()))
+				needed = power;
+		}
+		Bool planned = FALSE;
+		for (BuildListInfo *info = m_player->getBuildList(); needed && info && !planned; info = info->getNext())
+			planned = info->getTemplateName() == hq->getName() && info->getObjectID() == INVALID_ID && info->isBuildable() &&
+			    info->isPriorityBuild();
+		if (needed && !planned)
+		{
+			const UnsignedInt cost = hq->calcCostToBuild(m_player);
+			const Bool placed = cashOnHand >= cost && TheBuildAssistant->canMakeUnit(builder, hq) == CANMAKE_OK;
+			if (placed)
+				buildSpecificBuildingNearPosition(hq->getName(), &m_baseCenter);
+			else
+				hqHold = cost;
+			if (TheGlobalData->m_aiTrace)
+				printf("GX_HQ_FOR_POWER %u %d %s %s %u %d\n", TheGameLogic->getFrame(), m_player->getPlayerIndex(), hq->getName().str(),
+				       needed->getName().str(), cashOnHand, int(placed));
+		}
+	}
 
 	// GeneralsX @feature ClaudeCode 21/12/2026 Janis's Defcon 6 game: the Infantry General lost its only dozer at
 	// 25:34 and spent the next twelve minutes' money on hackers and units, so it never built again. Without a
@@ -140,22 +306,33 @@ void AIPlayer::doAdaptiveEconomy()
 	if( isSavingForSupplyCenter() )
 		return;
 
-	if (investInSecondaryIncome())
+	// GeneralsX @feature ClaudeCode 22/12/2026 Janis: income and army both. Saving for income no longer stops the
+	// units; they only leave its price, and that of a missing power plant, in the bank.
+	const Bool withArmy = TheGameLogic->followsAIRules(AI_RULES_INCOME_WITH_ARMY) && isMaverickAI();
+	Int hold = 0;
+	if (investInSecondaryIncome(withArmy ? &hold : nullptr))
 	{
 		if (adaptive)
 			m_strategy = "Saving for income";
+		if (!withArmy)
+			return;
+		m_incomeHold = hold + powerPlantHold() + hqHold;
+		if (m_wingRole != WingPocket && adaptive)
+			trainCounters(m_incomeHold);
 		return;
 	}
+	if (withArmy)
+		m_incomeHold = powerPlantHold() + hqHold;
 	addBusyBuilder();
 	if (m_wingRole==WingPocket) return;
 	if (adaptive && (isMaverickAI() || preparingArmy()))
 	{
-		trainCounters();
+		trainCounters(m_incomeHold);
 		if (excess && !TheGameLogic->isNoRushEconomyPhase())
 		{
 			if (m_player->getMoney()->countMoney() >= 10000)
 				queueRushStructure(KINDOF_FS_WARFACTORY, cashOnHand >= 15000 ? 3 : 2);
-			trainCounters();
+			trainCounters(m_incomeHold);
 		}
 	}
 	if (TheGameLogic->isNoRushEconomyPhase())

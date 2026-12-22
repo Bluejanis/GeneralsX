@@ -449,13 +449,14 @@ void MaverickAI::rushUseRaptor(Object *raptor, const Player *player)
 }
 
 // Spend spare production on gaps in the field army, using only known contacts.
-void AIPlayer::trainCounters()
+// held: money kept for a building on top of the usual reserve (0 before the income with army rules).
+void AIPlayer::trainCounters(UnsignedInt held)
 {
 	const UnsignedInt cash = m_player->getMoney()->countMoney();
 	const Bool preparing = preparingArmy();
 	const Bool rebuilding = isRushAI() && rushIsStalled(m_player);
 	const Int style = openingStyle(m_player);
-	const UnsignedInt reserve = preparing ? 600u : (rebuilding || style == 1 ? 1800u : 1000u);
+	const UnsignedInt reserve = (preparing ? 600u : (rebuilding || style == 1 ? 1800u : 1000u)) + held;
 	if (cash <= reserve || (TheGameLogic->isNoRushEconomyPhase() && !preparing))
 		return;
 
