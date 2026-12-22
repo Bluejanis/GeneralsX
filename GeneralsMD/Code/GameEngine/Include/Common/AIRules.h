@@ -94,5 +94,10 @@ enum AIRules
 	// shooting it, replace a lost builder before other spending, take uncontested supplies when dry, and
 	// keep hackers spread out behind the base.
 	AI_RULES_CAPTURE_BUILDER_HACKERS,
-	AI_RULES_CURRENT = AI_RULES_CAPTURE_BUILDER_HACKERS
+	// Keep continuing Technicals out of the active blast area of either delivery.
+	AI_RULES_DEMO_BLAST_ROUTE,
+	// GeneralsX @feature ClaudeCode 22/12/2026 From Janis's Defcon 6 game: a rich AI adds builders and production
+	// buildings instead of banking its bonus money behind one busy builder.
+	AI_RULES_RICH_PRODUCTION,
+	AI_RULES_CURRENT = AI_RULES_RICH_PRODUCTION
 };
