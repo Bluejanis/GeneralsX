@@ -88,6 +88,8 @@ public:
 	// virtual destructor prototype provided by memory pool declaration
 
 	Bool isSDEnabled() const { return m_enabled; }
+	// Static module configuration, including the same kind filter as update().
+	Real detectionRadiusFor(const Object *target) const;
 	void setSDEnabled( Bool enabled );
 	virtual UpdateSleepTime update() override;
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return MAKE_DISABLED_MASK( DISABLED_HELD ); }

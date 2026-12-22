@@ -442,6 +442,18 @@ protected:
 	ObjectID m_earlyFootAmbushSupply = INVALID_ID;
 	UnsignedInt m_earlyFootAmbushUntil = 0;
 	Coord3D m_earlyFootAmbushPoint{};
+	ObjectID m_earlyFootTrackActor = INVALID_ID;
+	ObjectID m_earlyFootTrackTarget = INVALID_ID;
+	UnsignedInt m_earlyFootSeenFrame = 0;
+	Coord3D m_earlyFootLastSeen{};
+	Coord3D m_earlyFootTrackGoal{};
+	// Observed construction progress and recently visited reconnaissance tiles.
+	struct FootSiteMemory { ObjectID id=INVALID_ID; Real percent=0; UnsignedInt seen=0, progress=0; };
+	FootSiteMemory m_earlyFootSites[4]{};
+	struct FootVisit { Coord3D point{}; UnsignedInt frame=0; };
+	FootVisit m_earlyFootVisits[4]{};
+	ObjectID m_earlyFootReconActor=INVALID_ID;
+
 	ObjectID m_demoContinueRide = INVALID_ID;
 	ObjectID m_demoPreviousTarget = INVALID_ID;
 	ObjectID m_demoPreviousCrew[5] = { INVALID_ID, INVALID_ID, INVALID_ID, INVALID_ID, INVALID_ID };

@@ -94,5 +94,22 @@ enum AIRules
 	// shooting it, replace a lost builder before other spending, take uncontested supplies when dry, and
 	// keep hackers spread out behind the base.
 	AI_RULES_CAPTURE_BUILDER_HACKERS,
-	AI_RULES_CURRENT = AI_RULES_CAPTURE_BUILDER_HACKERS
+	// Keep continuing Technicals out of the active blast area of either delivery.
+	AI_RULES_DEMO_BLAST_ROUTE,
+	// Only protect the current group after its transport has cleared.
+	AI_RULES_DEMO_BLAST_ROUTE_RELEASE,
+	// Briefly search from a visible Dozer's last observed position and movement.
+	AI_RULES_HIJACK_TRACK,
+	// Shorten waits after actually reaching a vacant expansion.
+	AI_RULES_HIJACK_SCOUT_WAIT,
+	// Continue along the last observed builder heading, with bounded search.
+	AI_RULES_HIJACK_DIRECTIONAL_SEARCH,
+	// Adjust approach tiles and validate an alternate route into contact.
+	AI_RULES_HIJACK_ALT_APPROACH,
+	// Use the actual detector range, safe intermediate terrain waypoints and bounded capture risk.
+	AI_RULES_HIJACK_DETECTOR_ROUTE,
+	// Prioritize recently progressing construction and scout fresh ground.
+	AI_RULES_HIJACK_FRESH_RECON,
+	// Detector-aware pursuit and fresh reconnaissance improve actual Dozer captures.
+	AI_RULES_CURRENT = AI_RULES_HIJACK_FRESH_RECON
 };

@@ -4041,7 +4041,7 @@ void AIPlayer::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 16;
+	XferVersion currentVersion = 18;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -4361,6 +4361,27 @@ void AIPlayer::xfer( Xfer *xfer )
 		xfer->xferObjectID(&m_demoPreviousTarget);
 		for (ObjectID &id : m_demoPreviousCrew) xfer->xferObjectID(&id);
 		xfer->xferUnsignedInt(&m_demoPreviousUntil);
+	}
+	if (version >= 17)
+	{
+		xfer->xferObjectID(&m_earlyFootTrackActor);
+		xfer->xferObjectID(&m_earlyFootTrackTarget);
+		xfer->xferUnsignedInt(&m_earlyFootSeenFrame);
+		xfer->xferCoord3D(&m_earlyFootLastSeen);
+		xfer->xferCoord3D(&m_earlyFootTrackGoal);
+	}
+	if (version >= 18)
+	{
+		xfer->xferObjectID(&m_earlyFootReconActor);
+		for (FootSiteMemory &site:m_earlyFootSites)
+		{
+			xfer->xferObjectID(&site.id);xfer->xferReal(&site.percent);
+			xfer->xferUnsignedInt(&site.seen);xfer->xferUnsignedInt(&site.progress);
+		}
+		for (FootVisit &visit:m_earlyFootVisits)
+		{
+			xfer->xferCoord3D(&visit.point);xfer->xferUnsignedInt(&visit.frame);
+		}
 	}
 }
 

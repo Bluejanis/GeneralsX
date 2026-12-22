@@ -74,13 +74,15 @@ Bool AIPlayer::runFocusedScenario()
 	const Bool salvage = strcmp(mode, "demo-salvage") == 0;
 	const Bool demo = strcmp(mode, "demo") == 0 || salvage;
 	const Bool oil = strcmp(mode, "oil") == 0;
-	if (!buster && !bus && !demo && !oil) return FALSE;
+	const Bool hijackDetector = strcmp(mode, "hijack-detector") == 0;
+	const Bool hijack = strcmp(mode, "hijack") == 0 || hijackDetector;
+	if (!buster && !bus && !demo && !oil && !hijack) return FALSE;
 	if (!m_player->getSide().startsWith(buster ? "America" : oil ? "China" : "GLA")) return TRUE;
 	Player *enemy = nullptr;
 	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
 	{
 		Player *p = ThePlayerList->getNthPlayer(i);
-		if (p && p->isPlayableSide() && (demo ? p->getSide().startsWith("China") : p->getSide().startsWith(buster || oil ? "GLA" : "America")) &&
+		if (p && p->isPlayableSide() && (hijack ? (p->getSide().startsWith("China") || p->getSide().startsWith("America")) : demo ? p->getSide().startsWith("China") : p->getSide().startsWith(buster || oil ? "GLA" : "America")) &&
 		    m_player->getRelationship(p->getDefaultTeam()) == ENEMIES) { enemy = p; break; }
 	}
 	if (!enemy) return TRUE;
@@ -106,6 +108,131 @@ Bool AIPlayer::runFocusedScenario()
 	}
 	const UnsignedInt elapsed = now - s.start;
 	const Int me = m_player->getPlayerIndex();
+	if (hijack)
+	{
+		// 5 trajectories x 4 initial distances x 2 approach sides, with
+		// the real Dozer and Hijacker locomotors and capture collision.
+		// Construction uses the same BuildAssistant path as a playable AI.
+		const UnsignedInt period=hijackDetector?1830u:1800u;
+		const Int trial=Int(elapsed/period), tick=Int(elapsed%period)-(hijackDetector?30:0);
+		// Let destroyed structures release their pathfinder footprints before
+		// the next detector trial. This prevents the last outcome changing
+		// the next canonical setup's legality.
+		if (hijackDetector && tick<0)
+		{
+			if (tick==-30)
+			{
+				clear(s);
+				if (s.trial<0)
+					for (ObjectID id:s.baseline)
+						if (Object *o=get(id))
+							if (o->getControllingPlayer()==enemy && o->isKindOf(KINDOF_DOZER)) TheGameLogic->destroyObject(o);
+			}
+			return TRUE;
+		}
+		const Int lastTick=hijackDetector?1798:Int(period)-2;
+		if (trial>=(hijackDetector?12:40)) return TRUE;
+		const Int defenseKind=trial%3;
+		const Int motion=hijackDetector?0:trial%5;
+		const Int distance=hijackDetector?(defenseKind==0?360:defenseKind==1?550:160)+20*((trial/3)%2):120+120*((trial/5)%4);
+		const Int flank=hijackDetector?(trial/6?1:-1):(trial/20?1:-1);
+		const Bool china=enemy->getSide().startsWith("China");
+		Coord3D other;
+		if (!maverickStartPositionLoc(enemy->getMpStartIndex(),&other)) return TRUE;
+		const Real length=max(1.0f,WWMath::Sqrtf(wingDist(s.home,other)));
+		const Real dx=(other.x-s.home.x)/length,dy=(other.y-s.home.y)/length;
+		const Coord3D at=ground({s.home.x+dx*850.0f,s.home.y+dy*850.0f,0});
+		auto offset = [&](Real forward,Real lateral) {
+			return ground({at.x+dx*forward-dy*lateral,at.y+dy*forward+dx*lateral,0});
+		};
+		if (s.trial!=trial)
+		{
+			clear(s);
+			if (s.trial<0)
+				for (ObjectID id:s.baseline)
+					if (Object *o=get(id))
+						if (o->getControllingPlayer()==enemy && o->isKindOf(KINDOF_DOZER)) TheGameLogic->destroyObject(o);
+			s.trial=trial;
+			m_earlyFootProgressFrame=0;m_earlyFootGoal={};m_earlyFootProgressPos={};
+			m_earlyFootAmbushSupply=INVALID_ID;m_earlyFootAmbushUntil=0;m_earlyFootAmbushPoint={};
+			m_earlyFootTrackActor=INVALID_ID;m_earlyFootTrackTarget=INVALID_ID;m_earlyFootSeenFrame=0;
+			Object *thief=spawn(s,m_player,"Slth_GLAInfantryHijacker",at);
+			Object *dozer=spawn(s,enemy,china?"Tank_ChinaVehicleDozer":"AirF_AmericaVehicleDozer",
+			                   offset(Real(distance),Real(flank)*70.0f),WWMath::Atan2f(dy,dx));
+			if (!thief || !dozer || !dozer->getAI()) {printf("GX_QA_ERROR %u hijack-spawn\n",now);return TRUE;}
+			s.lead=thief->getID();s.bus=dozer->getID();s.tunnel=INVALID_ID;
+			if (hijackDetector)
+			{
+				if (!china) {printf("GX_QA_ERROR %u hijack-detector-needs-china\n",now);return TRUE;}
+				const ThingTemplate *power=TheThingFactory->findTemplate("Tank_ChinaPowerPlant");
+				Object *plant=nullptr;
+				for (Real side:{220.0f,-220.0f,320.0f,-320.0f})
+				{
+					Coord3D pos=ground({other.x-dx*220.0f-dy*side,other.y-dy*220.0f+dx*side,0});
+					if (!power || TheBuildAssistant->isLocationLegalToBuild(&pos,power,0.0f,BuildAssistant::NO_OBJECT_OVERLAP,dozer,enemy)!=LBC_OK) continue;
+					plant=spawn(s,enemy,"Tank_ChinaPowerPlant",pos);if (plant) break;
+				}
+				if (!plant) printf("GX_QA_ERROR %u hijack-detector-power-%d\n",now,trial);
+				const Real forward=defenseKind==0?distance*0.5f:defenseKind==1?distance*0.5f:Real(distance);
+				const Real side=defenseKind==0?320.0f:defenseKind==1?70.0f:250.0f;
+				const ThingTemplate *type=TheThingFactory->findTemplate("Tank_ChinaGattlingCannon");
+				Object *detector=nullptr;
+				for (Real delta:{0.0f,15.0f,-15.0f})
+				{
+					Coord3D pos=offset(forward,(side+delta)*flank);
+					if (!type || TheBuildAssistant->isLocationLegalToBuild(&pos,type,0.0f,BuildAssistant::NO_OBJECT_OVERLAP,dozer,enemy)!=LBC_OK) continue;
+					detector=spawn(s,enemy,"Tank_ChinaGattlingCannon",pos);if (detector) break;
+				}
+				if (!detector) printf("GX_QA_ERROR %u hijack-detector-spawn-%d\n",now,trial);
+				else printf("GX_QA_HIJACK_DEFENSE %u %d %d %d %d %.1f %.1f\n",now,me,trial,defenseKind,int(detector->getID()),detector->getPosition()->x,detector->getPosition()->y);
+			}
+			if (motion==4)
+			{
+				const ThingTemplate *type=TheThingFactory->findTemplate(china?"Tank_ChinaPowerPlant":"AirF_AmericaPowerPlant");
+				Object *site=nullptr;
+				if (type)
+					for (Real side:{180.0f,280.0f,-200.0f})
+					{
+						Coord3D p=offset(Real(distance)+250.0f,side*flank);
+						if (TheBuildAssistant->isLocationLegalToBuild(&p,type,0.0f,BuildAssistant::NO_OBJECT_OVERLAP,dozer,enemy)!=LBC_OK) continue;
+						enemy->getMoney()->deposit(type->calcCostToBuild(enemy));
+						site=TheBuildAssistant->buildObjectNow(dozer,type,&p,0.0f,enemy);
+						if (site) break;
+					}
+				if (!site) printf("GX_QA_ERROR %u hijack-construction-%d\n",now,trial);
+				else {s.tunnel=site->getID();s.objects.push_back(site->getID());}
+			}
+			printf("GX_QA_HIJACK_CASE %u %d %d %d %d %d %d %d %d\n",now,me,trial,motion,distance,flank,int(s.lead),int(s.bus),int(s.tunnel));
+		}
+		Object *thief=get(s.lead),*dozer=get(s.bus),*site=get(s.tunnel);
+		const Bool alive=thief && !thief->isEffectivelyDead();
+		const Bool targetAlive=dozer && !dozer->isEffectivelyDead();
+		const Bool captured=targetAlive && dozer->getControllingPlayer()==m_player;
+		if (tick==1 && targetAlive && !captured && motion>0 && motion<4)
+		{
+			Coord3D destination=motion==1?offset(-250.0f,Real(flank)*70.0f):
+			                    motion==2?offset(Real(distance),Real(-flank)*400.0f):
+			                    offset(Real(distance)+420.0f,Real(flank)*70.0f);
+			dozer->getAI()->aiMoveToPosition(&destination,CMD_FROM_AI);
+		}
+		if (hijackDetector && tick==30)
+			printf("GX_QA_HIJACK_DEFENSE_POWER %u %d %d %d %d\n",now,me,trial,int(enemy->getEnergy()->getProduction()),int(enemy->getEnergy()->getConsumption()));
+		if (alive && targetAlive && !captured && tick%30==15) doOpeningHijack(thief);
+		if ((tick%15==10 || tick==lastTick) && targetAlive)
+		{
+			AIUpdateInterface *ai=alive?thief->getAI():nullptr;
+			const Coord3D tp=alive?*thief->getPosition():at, dp=*dozer->getPosition();
+			printf("GX_QA_HIJACK_STATE %u %d %d %d %d %d %d %d %d %d %.1f %.1f %.1f %.1f %d %d %d\n",
+			       now,me,trial,int(alive),int(captured),int(targetAlive),
+			       int(alive && maverickKnowsAbout(dozer,me)),int(alive && TheActionManager->canHijackVehicle(thief,dozer,CMD_FROM_AI)),
+			       int(ai && ai->getEnterTarget()==dozer),int(ai && ai->isMoving()),tp.x,tp.y,dp.x,dp.y,
+			       int(dozer->getAI() && dozer->getAI()->isMoving()),int(alive && detectorNear(tp,350.0f)),
+			       int(site && !site->isEffectivelyDead() && site->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION)));
+		}
+		if (tick==lastTick)
+			printf("GX_QA_HIJACK_END %u %d %d %d %d %d\n",now,me,trial,int(captured),int(alive),int(targetAlive));
+		return TRUE;
+	}
 	if (demo)
 	{
 		// A controlled delivery with four real passengers, two power

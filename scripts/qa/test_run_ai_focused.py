@@ -1,5 +1,5 @@
 import unittest
-from run_ai_focused import parse_buster, parse_bus, parse_demo, summary_buster
+from run_ai_focused import parse_buster, parse_bus, parse_demo, parse_hijack, summary_hijack, summary_buster
 
 
 class FocusedScenarioTests(unittest.TestCase):
@@ -68,6 +68,51 @@ class FocusedScenarioTests(unittest.TestCase):
         self.assertTrue(parse_demo(rows)["objective_success"])
         rows[2] = "GX_DEATH 400 3 157 150 2 Tank_ChinaVehicleSupplyTruck"
         self.assertFalse(parse_demo(rows)["objective_success"])
+
+
+    def test_capture_denies_enemy_dozer_even_if_captured_vehicle_is_destroyed(self):
+        rows = ["GX_QA_HIJACK_CASE 90 2 0 0 120 -1 150 151 0",
+                "GX_HIJACK_ACTUAL 160 2 150 151 Tank_ChinaVehicleDozer",
+                "GX_QA_HIJACK_END 1888 2 0 0 0 0"]
+        case, = parse_hijack(rows)
+        self.assertTrue(case["actual_capture"])
+        self.assertFalse(case["success"])
+        self.assertEqual(case["outcome"], "captured-then-destroyed")
+        self.assertIn("Actual ownership changes: 1/1", summary_hijack([case]))
+
+    def test_hijacker_actual_capture_and_cancellation_are_distinct(self):
+        rows = [
+            "GX_QA_HIJACK_CASE 90 2 0 0 120 -1 150 151 0",
+            "GX_FOOT_HIJACK_EVAL 105 2 150 151 120 eligible",
+            "GX_FOOT_HIJACK_ATTEMPT 105 2 150 151 AirF_AmericaVehicleDozer",
+            "GX_QA_HIJACK_STATE 115 2 0 1 0 1 1 1 1 1 0 0 100 0 1 0 0",
+            "GX_HIJACK_ACTUAL 160 2 150 151 AirF_AmericaVehicleDozer",
+            "GX_QA_HIJACK_END 838 2 0 1 0 1",
+            "GX_QA_HIJACK_CASE 840 2 1 3 240 1 160 161 0",
+            "GX_FOOT_HIJACK_EVAL 855 2 160 161 240 eligible",
+            "GX_FOOT_HIJACK_ATTEMPT 855 2 160 161 AirF_AmericaVehicleDozer",
+            "GX_FOOT_HIJACK_EVAL 885 2 160 161 310 hidden",
+            "GX_FOOT_HIJACK_CANCEL 885 2 160 161 no-eligible-target",
+            "GX_FOOT_HIJACK_EXIT 885 2 160 161 1",
+            "GX_FOOT_HIJACK_TRACK 886 2 160 161 240 300 31",
+            "GX_FOOT_HIJACK_DIRECTION 900 2 160 161 400 500 45 300 0",
+            "GX_FOOT_HIJACK_SITE 887 2 160 176 300 400",
+            "GX_HIJACK_ACTUAL 900 2 999 161 AirF_AmericaVehicleDozer",
+            "GX_QA_HIJACK_END 1588 2 1 0 1 1",
+        ]
+        a, b = parse_hijack(rows)
+        self.assertTrue(a["success"])
+        self.assertEqual(a["capture_seconds"], 2.33)
+        self.assertEqual(a["closest"], 100.0)
+        self.assertFalse(b["success"])
+        self.assertEqual(b["outcome"], "policy-replan")
+        self.assertEqual(b["tracks"], 1)
+        self.assertEqual(b["direction_orders"], 1)
+        self.assertEqual(b["direction_max_distance"], 300.0)
+        self.assertEqual(b["direction_max_age_seconds"], 1.5)
+        self.assertEqual(b["enter_exits"], 1)
+        self.assertEqual(b["site_orders"], 1)
+        self.assertIn("captured: 1/2", summary_hijack([a, b]))
 
 
 if __name__ == "__main__":

@@ -191,7 +191,8 @@ def main():
                 target.write_bytes(source if args.recorded else synthetic(source, rules, args.frames, args.from_human, seed))
                 print(f"Running {name}", flush=True)
                 item = run_case(exe, assets, target, out / name, args.trace_damage, args.timeout, args.recorded)
-                item.update(fixture=case, rules=rules, seed=seed, source_sha256=sha256(fixture))
+                item.update(fixture=case, rules=rules, seed=seed, source_sha256=sha256(fixture),
+                            requested_frame=None if args.recorded else expected_frame(target.read_bytes()))
                 manifest["cases"].append(item)
                 write_summary(out, manifest, args.focus)
                 print(f"{name}: {'PASS' if item['complete'] else 'FAIL'} ({item.get('seconds', '-')}s)", flush=True)

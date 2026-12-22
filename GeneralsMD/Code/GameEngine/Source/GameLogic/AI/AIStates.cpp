@@ -6351,6 +6351,12 @@ StateReturnType AIEnterState::update()
 	// update the goal position to coincide with the GoalObject
 	Object* obj = getMachineOwner();
 	Object* goal = getMachineGoalObject();
+	auto traceHijackEnter = [&](const char *reason, Int result) {
+		if (TheGlobalData->m_aiTrace && TheGameLogic->followsAIRules(AI_RULES_DEMO_BLAST_ROUTE_RELEASE) &&
+		    goal && goal->isKindOf(KINDOF_DOZER) && strstr(obj->getTemplate()->getName().str(),"Hijacker"))
+			printf("GX_HIJACK_ENTER_RESULT %u %d %d %d %s %d\n",TheGameLogic->getFrame(),
+			       obj->getControllingPlayer()->getPlayerIndex(),int(obj->getID()),int(goal->getID()),reason,result);
+	};
 	if (goal)
 	{
 		// if our goal is contained by something else, give up. this is for the following bug:
@@ -6367,6 +6373,7 @@ StateReturnType AIEnterState::update()
 		obj->getAI()->friend_setGoalObject(goal);
 		if (!TheActionManager->canEnterObject(obj, goal, obj->getAI()->getLastCommandSource(), CHECK_CAPACITY))
 		{
+			traceHijackEnter("can-enter-rejected",STATE_FAILURE);
 			/*
 				special-case: if it's an enemy, try attacking it instead. this is to address this bug: (srj)
 
@@ -6450,6 +6457,7 @@ StateReturnType AIEnterState::update()
 		}
 	}
 
+	if (code==STATE_FAILURE || code==STATE_SUCCESS) traceHijackEnter("movement-result",code);
 	return code;
 }
 

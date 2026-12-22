@@ -112,3 +112,53 @@ For a paired Hijacker-opening comparison, run the six Tournament Desert/Island a
 - GX_RAID_BATCH_EXTEND is an accepted addition to a matching production work order. Demand, accepted queue entries, actual produced infantry, boarding and departure are different.
 - GX_TECH_DEFENSE_AVOID records a redirect of an isolated conventional empty Technical away from known defense exposure; confirm the actual unit remained alive and distinguish later redeployment or mobile-unit damage from the raid's outcome.
 - A faster first order or dispatch can actually reduce capture/dismount. Select the default using actual effects and paired regression results rather than early timing alone. See the [opening experiment report](../reports/2026-12-21-stealth-hijacker-opening.md).
+
+### Split demolition and salvage focused fixtures (rules 222+)
+
+Run these with the current staged executable and the China Tournament Desert fixture, in separate output directories:
+
+```powershell
+python scripts/qa/run_ai_focused.py demo --exe $exe --asset-path $assets --fixture scripts/qa/bench/1v1/tournament-desert-gla-china.rep --rules 228 --require-success --out logs/demo-split-test
+python scripts/qa/run_ai_focused.py demo-salvage --exe $exe --asset-path $assets --fixture scripts/qa/bench/1v1/tournament-desert-gla-china.rep --rules 228 --require-success --out logs/demo-salvage-test
+```
+
+The first requires two power plants destroyed by their specifically assigned actual passengers, a confirmed continuation with passengers aboard, no remaining crew aboard, and transport survival. The second requires both actual truck kills by the same Technical, two actual weapon-level increases, level two and survival. Without --require-success, successful runner completion alone does not establish objective success. GX_RAID_SPLIT_PLAN is a requested split, GX_RAID_SPLIT_CONTINUE confirms remaining actual passengers, GX_SALVAGE_ACTUAL records actual weapon flags before/after collection, and GX_RAID_BLAST_HOLD is a bounded wait sample, not a loss or kill. Pair natural fixtures with the same rules/seeds and inspect source-linked death events to detect self-inflicted transport losses.
+
+
+### Moving Dozer interception (rules 228+)
+
+Use one headless process at a time. The `hijack` scenario runs 40 cases per faction: stationary, approaching, crossing, moving away, and real construction; four initial distances (120/240/360/480 world units), two sides, 60 seconds per case. It runs the production walking Hijacker decision loop every 30 logic frames with actual pathfinding, enter/collision, and `BuildAssistant` construction. Other strategic AI is paused. `--min-capture-rate` optionally enforces a fraction (e.g. `0.9`, not `90`) in addition to completion/site/motion checks. Use identical rule/fixture/seed combinations for comparison.
+
+```powershell
+foreach ($side in 'usa','china') {
+    python scripts/qa/run_ai_focused.py hijack --exe $exe --asset-path $assets --fixture "scripts/qa/bench/1v1/tournament-desert-gla-$side.rep" --rules 228 --out "logs/hijack-base-$side"
+    python scripts/qa/run_ai_focused.py hijack --exe $exe --asset-path $assets --fixture "scripts/qa/bench/1v1/tournament-desert-gla-$side.rep" --rules 230 --min-capture-rate 0.9 --out "logs/hijack-candidate-$side"
+}
+```
+
+- `GX_QA_HIJACK_CASE/STATE/END`: trial ID, actor/target/site IDs, actual movement, visibility, legality, enter/movement state, distance and construction status; the actual capture must match both IDs in `GX_HIJACK_ACTUAL` and end with the target owned by the Hijacker's player. A successful order alone does not count.
+- `GX_FOOT_HIJACK_EVAL`: why a nearby Dozer was not selected (`hidden`, `path`, `hazard`, `illegal`, `protected`, `lower-priority`), or `eligible`. These are periodic samples, not unique targets or attacks. `no-order:path` means at least one observable evaluation failed route validation and none issued an enter; it need not be the only reason. `GX_FOOT_HIJACK_CANCEL` is a sample of an existing enter without an eligible target, not a confirmed cancellation. `GX_FOOT_HIJACK_EXIT` confirms explicit exit from that state; `GX_HIJACK_ENTER_RESULT` reports engine-rejected/terminal enter outcomes. `GX_FOOT_HIJACK_TRACK` and `GX_FOOT_HIJACK_SITE` are last-observed-position and verified visible construction reconnaissance orders, not captures.
+- Read `summary.md` first; inspect structured `results.json` or use the `raid` focus and object-ID filter in `ai_trace_report.py` to resolve the remaining failures. Unsuccessful capture after an enter, no contact, no route, and an incomplete trial are distinct. Compare natural five-minute matches independently: the isolated matrix intentionally has no defending army and reuses one map/engine session per faction (so shared explored terrain may influence later trials); it does not estimate natural match capture or win rate.
+
+
+### 24 paired walking-Hijacker matches (rules 231/232)
+
+Use the four compact Tournament Desert/Island adjacent fixtures and seeds `76543220 10035 10055 10089 10173 10177`; these select the early walking Hijacker opening against both USA and China. The opposite-start fixtures exercise the long-distance Technical strategy instead, and arbitrary seeds may select other raids. The matched walking cohort avoids diluting the test with cases that cannot execute the changed controller. Run the baseline and candidate separately or with explicit paired `--rules 230 232`, 9000 frames, `--focus raid`. Compare existing baseline and candidate suites without rerunning:
+
+```powershell
+python scripts/qa/compare_hijack_suites.py --baseline logs/hijack24-baseline230 logs/hijack24-baseline230-extra --candidate logs/hijack24-candidate232 --expected 24 --require-walking --out logs/hijack24-candidate232/paired-hijack.md
+```
+
+The report checks actual saved replay horizon rather than last logged timestamp and pairs exact fixture/seed combinations. `GX_FOOT_HIJACK_DIRECTION` is an order based on bounded prior sightings; `GX_FOOT_HIJACK_FLANK` is an accepted checked route, neither is proof of capture. `foot_hijack_direction_max_age_seconds`, `foot_hijack_direction_max_distance` show whether the new search exceeded the older brief footprint. Keep raw logs local; only look up specific cases that changed outcome or have unexplained losses.
+
+Outcome: rule 230 remains default (11/24 vs 10/24 actual Dozer capture games). Rules 231/232 are opt-in synthetic replay experiments; the `preview-1.6.13-hijack232` local executable was built with 232 as the default for interactive testing. See the 2026-12-22 directional-approach report for evidence.
+
+### Detector-aware walking Hijacker (rules 233/234)
+
+For a powered Gattling Cannon / Dozer control fixture, use the Tournament Desert GLA vs Tank fixture and `run_ai_focused.py hijack-detector`. Twelve trials, three geometries, two distances, opposite sides, power checked and 30-frame intertrial cleanup. Each actual ownership change is distinct from retaining the Dozer at trial end; the ordinary strategic AI is paused. The existing `hijack` 80-case motion/construction matrix is unchanged. Test both rules on the same fixture; never compare scenarios whose detector placements or power differ.
+
+```powershell
+python scripts/qa/run_ai_focused.py hijack-detector --exe $exe --asset-path $assets --fixture scripts/qa/bench/1v1/tournament-desert-gla-china.rep --rules 234 --out logs/hijack-detector-234
+```
+
+Fresh independent normal-match seed set: `10219 10295 10300 10304 10346 10388` on the four compact fixtures, 9000 frames. `GX_FOOT_HIJACK_DETECTOR/DETOUR/RISK/FRESH_SITE` report configured range, checked waypoint, estimated exposure, progress-based construction order; none is a capture. Use `run_ai_suite.py --refresh --out <suite> --focus raid` for older manifests from before capture/death linkage; compare_hijack_suites reports captured-then-destroyed and no-death-recorded separately and leaves legacy missing evidence unknown. Rule 234 default, normal result 16/24 vs 3/24, 13 paired gains, zero paired losses. See report 2026-12-22-hijacker-detector-recon.md.

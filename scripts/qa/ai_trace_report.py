@@ -30,8 +30,8 @@ OBJECT_FIELDS = {
     "GX_CHINOOK_SCREEN": (3, 4), "GX_STOCK": (3, 4), "GX_ORDER": (3,),
     "GX_ABILITY": (3, 4), "GX_ABORT": (3, 4, 5), "GX_PARTIAL": (3, 4),
     "GX_RAID_BOARD_ACTUAL": (3, 4), "GX_RAID_HANDOFF_PLAN": (3, 4), "GX_RAID_HANDOFF_STATE": (3, 4), "GX_RAID_HANDOFF_RELEASE": (3, 4), "GX_RAID_HOME": (3,),
-    "GX_FOOT_AMBUSH_PLAN": (3,4), "GX_FOOT_AMBUSH_WAIT": (3,4), "GX_FOOT_HIJACK_BLOCKED": (3,), "GX_FOOT_HIJACK_REPOSITION": (3,), "GX_RAID_SPLIT_PLAN": (3,4), "GX_RAID_SPLIT_CONTINUE": (3,4), "GX_RAID_SPLIT_FALLBACK": (3,), "GX_DEMO_HARASS": (3,4), "GX_DEMO_SALVAGE": (3,4), "GX_SALVAGE_ACTUAL": (3,4),
-    "GX_FOOT_HIJACK_START": (3,), "GX_FOOT_HIJACK_WALK": (3,), "GX_FOOT_HIJACK_UNBLOCK": (3,), "GX_FOOT_HIJACK_STATE": (3,), "GX_RAID_BATCH_EXTEND": (3,), "GX_FOOT_HIJACK_ATTEMPT": (3, 4), "GX_HIJACK_ACTUAL": (3, 4), "GX_TECH_DEFENSE_AVOID": (3,),
+    "GX_FOOT_AMBUSH_PLAN": (3,4), "GX_FOOT_AMBUSH_WAIT": (3,4), "GX_FOOT_HIJACK_BLOCKED": (3,), "GX_FOOT_HIJACK_REPOSITION": (3,), "GX_RAID_SPLIT_PLAN": (3,4), "GX_RAID_SPLIT_CONTINUE": (3,4), "GX_RAID_SPLIT_FALLBACK": (3,), "GX_RAID_BLAST_HOLD": (3,4), "GX_DEMO_HARASS": (3,4), "GX_DEMO_SALVAGE": (3,4), "GX_SALVAGE_ACTUAL": (3,4),
+    "GX_FOOT_HIJACK_START": (3,), "GX_FOOT_HIJACK_WALK": (3,), "GX_FOOT_HIJACK_UNBLOCK": (3,), "GX_FOOT_HIJACK_STATE": (3,), "GX_RAID_BATCH_EXTEND": (3,), "GX_FOOT_HIJACK_ATTEMPT": (3, 4), "GX_HIJACK_ACTUAL": (3, 4), "GX_FOOT_HIJACK_EVAL": (3,4), "GX_FOOT_HIJACK_CANCEL": (3,4), "GX_FOOT_HIJACK_EXIT": (3,4), "GX_FOOT_HIJACK_FLANK": (3,4), "GX_FOOT_HIJACK_TRACK": (3,4), "GX_FOOT_HIJACK_DIRECTION": (3,4), "GX_FOOT_HIJACK_DETECTOR": (3,4), "GX_FOOT_HIJACK_DETOUR": (3,4), "GX_FOOT_HIJACK_RISK": (3,4), "GX_FOOT_HIJACK_FRESH_SITE": (3,4), "GX_FOOT_HIJACK_SITE": (3,4), "GX_HIJACK_ENTER_RESULT": (3,4), "GX_TECH_DEFENSE_AVOID": (3,),
     "GX_RAID_GO": (3,), "GX_RAID_DROP": (3,), "GX_RAID_FLANK": (3,),
     "GX_RAID_MUSTER": (3,), "GX_RAID_MUSTER_RELOCATE": (3,), "GX_RAID_ABORT_RESERVED": (3,), "GX_RAID_ABORT_HOME": (3,), "GX_RAID_CARGO": (3, 4, 5), "GX_RAID_WITHDRAW": (3,), "GX_RAID_NO_SITE": (3,), "GX_RAID_STATE": (3,), "GX_RAID_SITE": (3, 4), "GX_RAID_FLANK_CHECK": (3,), "GX_RAID_PATH_CHECK": (3,), "GX_RAID_ADJUST": (3,), "GX_RAID_EMERGENCY_EXIT": (3,), "GX_RAID_STRIKE": (3, 5), "GX_RAID_REBOARD": (3, 5), "GX_RAID_LOAD": (3, 5),
 }
@@ -48,7 +48,7 @@ FOCUS = {
 }
 FOCUS["buster"] = tuple(event for event in FOCUS["air"] if event.startswith("GX_BUSTER")) + ("GX_DAMAGE",)
 FOCUS["bus"] = tuple(event for event in FOCUS["transport"] if event.startswith("GX_BUS"))
-FOCUS["raid"] = tuple(event for event in FOCUS["transport"] if event.startswith("GX_RAID")) + ("GX_DAMAGE", "GX_DEATH", "GX_FOOT_HIJACK_RECRUIT", "GX_FOOT_HIJACK_START", "GX_FOOT_HIJACK_WALK", "GX_FOOT_HIJACK_UNBLOCK", "GX_FOOT_HIJACK_STATE", "GX_RAID_BATCH_EXTEND", "GX_FOOT_HIJACK_ATTEMPT", "GX_HIJACK_ACTUAL", "GX_TECH_DEFENSE_AVOID", "GX_FOOT_AMBUSH_PLAN", "GX_FOOT_AMBUSH_WAIT", "GX_FOOT_HIJACK_BLOCKED", "GX_FOOT_HIJACK_REPOSITION", "GX_RAID_SPLIT_PLAN", "GX_RAID_SPLIT_CONTINUE", "GX_RAID_SPLIT_FALLBACK", "GX_DEMO_HARASS", "GX_DEMO_SALVAGE", "GX_SALVAGE_ACTUAL")
+FOCUS["raid"] = tuple(event for event in FOCUS["transport"] if event.startswith("GX_RAID")) + ("GX_DAMAGE", "GX_DEATH", "GX_FOOT_HIJACK_RECRUIT", "GX_FOOT_HIJACK_START", "GX_FOOT_HIJACK_WALK", "GX_FOOT_HIJACK_UNBLOCK", "GX_FOOT_HIJACK_STATE", "GX_RAID_BATCH_EXTEND", "GX_FOOT_HIJACK_ATTEMPT", "GX_HIJACK_ACTUAL", "GX_FOOT_HIJACK_EVAL", "GX_FOOT_HIJACK_CANCEL", "GX_FOOT_HIJACK_EXIT", "GX_FOOT_HIJACK_FLANK", "GX_FOOT_HIJACK_TRACK", "GX_FOOT_HIJACK_DIRECTION", "GX_FOOT_HIJACK_DETECTOR", "GX_FOOT_HIJACK_DETOUR", "GX_FOOT_HIJACK_RISK", "GX_FOOT_HIJACK_FRESH_SITE", "GX_FOOT_HIJACK_SITE", "GX_HIJACK_ENTER_RESULT", "GX_TECH_DEFENSE_AVOID", "GX_FOOT_AMBUSH_PLAN", "GX_FOOT_AMBUSH_WAIT", "GX_FOOT_HIJACK_BLOCKED", "GX_FOOT_HIJACK_REPOSITION", "GX_RAID_SPLIT_PLAN", "GX_RAID_SPLIT_CONTINUE", "GX_RAID_SPLIT_FALLBACK", "GX_RAID_BLAST_HOLD", "GX_DEMO_HARASS", "GX_DEMO_SALVAGE", "GX_SALVAGE_ACTUAL")
 
 
 def events(lines):
@@ -102,6 +102,7 @@ def analyze(lines, limit=5, end_frame=None):
     ejected = defaultdict(list)
     follows = {}
     foot_hijackers = defaultdict(set)
+    captured_foot_dozers = defaultdict(list)
     foot_initial_position = {}
     raid_boarded = defaultdict(dict)
     raid_load_orders = {}
@@ -204,6 +205,9 @@ def analyze(lines, limit=5, end_frame=None):
                     stats[killer]["kills"] += 1
                 if int(p[3]) in foot_hijackers[player]:
                     c["foot_hijack_losses"] += 1
+                for captor in captured_foot_dozers.pop(int(p[3]), []):
+                    stats[captor]["foot_hijack_dozers_destroyed_after_capture"] += 1
+                    stats[captor]["foot_hijack_dozers_no_death_recorded"] -= 1
                 if int(p[3]) in raid_vehicles[player]:
                     c["raid_transport_losses"] += 1
                     c["raid_transport_lost_to_own_player"] += killer == player
@@ -435,6 +439,8 @@ def analyze(lines, limit=5, end_frame=None):
             elif name == "GX_RAID_SPLIT_CONTINUE":
                 c["raid_split_confirmed"] += 1
                 c["raid_split_remaining_passengers"] += int(p[5])
+            elif name == "GX_RAID_BLAST_HOLD":
+                c["raid_blast_hold_samples"] += 1
             elif name == "GX_RAID_SPLIT_FALLBACK":
                 c["raid_split_fallback"] += 1
             elif name == "GX_DEMO_HARASS":
@@ -451,6 +457,33 @@ def analyze(lines, limit=5, end_frame=None):
                     c["demo_max_salvage_weapon_level"] = max(c["demo_max_salvage_weapon_level"], int(p[6]))
             elif name == "GX_RAID_BATCH_EXTEND":
                 c["raid_batch_extend_units"] += int(p[5])
+            elif name == "GX_FOOT_HIJACK_EVAL":
+                c["foot_hijack_eval_" + p[6]] += 1
+            elif name == "GX_FOOT_HIJACK_CANCEL":
+                c["foot_hijack_no_target_samples"] += 1
+            elif name == "GX_FOOT_HIJACK_EXIT":
+                c["foot_hijack_enter_exits"] += int(p[5])
+            elif name == "GX_FOOT_HIJACK_FLANK":
+                c["foot_hijack_flank_orders"] += 1
+            elif name == "GX_FOOT_HIJACK_DIRECTION":
+                c["foot_hijack_direction_orders"] += 1
+                c["foot_hijack_direction_max_distance"] = max(c["foot_hijack_direction_max_distance"], float(p[8]))
+                c["foot_hijack_direction_max_age_seconds"] = max(c["foot_hijack_direction_max_age_seconds"], round(int(p[7])/FPS, 2))
+            elif name == "GX_FOOT_HIJACK_DETECTOR":
+                c["foot_hijack_detector_samples"] += 1
+            elif name == "GX_FOOT_HIJACK_DETOUR":
+                c["foot_hijack_detour_orders"] += 1
+            elif name == "GX_FOOT_HIJACK_RISK":
+                c["foot_hijack_risk_orders"] += 1
+                c["foot_hijack_max_risk_distance"] = max(c["foot_hijack_max_risk_distance"], float(p[5]))
+            elif name == "GX_FOOT_HIJACK_FRESH_SITE":
+                c["foot_hijack_fresh_site_orders"] += 1
+            elif name == "GX_FOOT_HIJACK_TRACK":
+                c["foot_hijack_track_orders"] += 1
+            elif name == "GX_FOOT_HIJACK_SITE":
+                c["foot_hijack_site_orders"] += 1
+            elif name == "GX_HIJACK_ENTER_RESULT":
+                c["hijack_engine_enter_ended"] += 1
             elif name == "GX_FOOT_HIJACK_ATTEMPT":
                 c["foot_hijack_attempt"] += 1
             elif name == "GX_HIJACK_ACTUAL":
@@ -464,6 +497,10 @@ def analyze(lines, limit=5, end_frame=None):
                         c["foot_hijack_capture_frames"] = frame
                     c["foot_hijack_actual"] += 1
                     c["foot_hijack_dozers"] += dozer
+                    if dozer:
+                        captured_foot_dozers[int(p[4])].append(player)
+                        c["foot_hijack_dozers_no_death_recorded"] += 1
+                        c["foot_hijack_dozers_destroyed_after_capture"] += 0
                 if (player, actor) in raid_crew:
                     c["raid_crew_hijacks"] += 1
                     c["raid_crew_hijacked_dozers"] += dozer
@@ -659,9 +696,11 @@ METRICS["bus"] = tuple(metric for metric in METRICS["transport"] if "bus" in met
 METRICS["raid"] = tuple(metric for metric in METRICS["transport"] if "raid" in metric or "flank" in metric) + (
     "foot_hijack_recruit", "foot_hijack_start", "foot_hijack_first_start_seconds",
     "foot_hijack_walk", "foot_hijack_first_walk_seconds", "foot_hijack_unblock", "foot_hijack_first_observed_progress_seconds", "raid_batch_extend_units", "foot_hijack_attempt",
-    "foot_hijack_actual", "foot_hijack_dozers", "foot_hijack_first_capture_seconds", "foot_hijack_losses",
+    "foot_hijack_eval_hidden", "foot_hijack_eval_path", "foot_hijack_eval_hazard", "foot_hijack_eval_eligible",
+    "foot_hijack_no_target_samples", "foot_hijack_enter_exits", "foot_hijack_flank_orders", "foot_hijack_track_orders", "foot_hijack_direction_orders", "foot_hijack_direction_max_distance", "foot_hijack_direction_max_age_seconds", "foot_hijack_detector_samples", "foot_hijack_detour_orders", "foot_hijack_risk_orders", "foot_hijack_max_risk_distance", "foot_hijack_fresh_site_orders", "foot_hijack_site_orders", "hijack_engine_enter_ended",
+    "foot_hijack_actual", "foot_hijack_dozers", "foot_hijack_dozers_destroyed_after_capture", "foot_hijack_dozers_no_death_recorded", "foot_hijack_first_capture_seconds", "foot_hijack_losses",
     "hijack_actual", "hijack_actual_dozers", "raid_crew_hijacks", "raid_crew_hijacked_dozers",
-    "tech_defense_avoid", "tech_defense_already_exposed", "hijack_actual_supply_trucks", "foot_ambush_plans", "foot_ambush_wait_samples", "foot_blocked_samples", "foot_hijack_repositions", "foot_blocked_no_quick_route", "raid_split_plans", "raid_split_confirmed", "raid_split_requested_passengers", "raid_split_remaining_passengers", "raid_split_fallback", "demo_harass_orders", "demo_harass_kills", "demo_salvage_orders", "demo_actual_salvage", "demo_actual_weapon_upgrades", "demo_max_salvage_weapon_level")
+    "tech_defense_avoid", "tech_defense_already_exposed", "hijack_actual_supply_trucks", "foot_ambush_plans", "foot_ambush_wait_samples", "foot_blocked_samples", "foot_hijack_repositions", "foot_blocked_no_quick_route", "raid_split_plans", "raid_split_confirmed", "raid_split_requested_passengers", "raid_split_remaining_passengers", "raid_split_fallback", "raid_blast_hold_samples", "demo_harass_orders", "demo_harass_kills", "demo_salvage_orders", "demo_actual_salvage", "demo_actual_weapon_upgrades", "demo_max_salvage_weapon_level")
 # Missing event families are unknown (old traces), not zero.
 COVERAGE = {
     "ability_starts": "GX_ABILITY_START", "ability_preparations": "GX_ABILITY_PREP",

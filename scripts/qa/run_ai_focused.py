@@ -7,8 +7,9 @@ used as evidence of deterministic CRC compatibility here.
 from __future__ import annotations
 
 import argparse
-from collections import defaultdict
+from collections import Counter, defaultdict
 import json
+import math
 import os
 from pathlib import Path
 import statistics
@@ -206,9 +207,135 @@ def parse_oil(lines):
                 objective_success=bool(captures) and derrick_damage == 0 and rebel_dead)
 
 
+HIJACK_MOTIONS = ("stationary", "towards", "crossing", "away", "construction")
+
+
+def parse_hijack(lines):
+    cases, actors = [], {}
+    for line in lines:
+        p = line.split()
+        if not p:
+            continue
+        tag = p[0]
+        if tag == "GX_QA_HIJACK_CASE":
+            frame, player, trial, motion, distance, side, thief, target, site = map(int, p[1:])
+            c = dict(frame=frame, player=player, trial=trial, motion=HIJACK_MOTIONS[motion],
+                     distance=distance, side=side, thief=thief, target=target, site=site,
+                     attempts=0, evals=Counter(), cancels=0, enter_exits=0, flanks=0, tracks=0, direction_orders=0, direction_max_distance=0.0, direction_max_age_seconds=0.0, ambush_waits=0, site_orders=0, engine_results=Counter(),
+                     closest=None, visible_samples=0, enter_samples=0, target_moving_samples=0,
+                     construction_samples=0, samples=0, capture_frame=None, complete=False,
+                     last_state=None)
+            cases.append(c)
+            actors[thief] = c
+        elif tag == "GX_QA_HIJACK_STATE" and cases:
+            c = cases[-1]
+            (frame, player, trial, alive, captured, target_alive, visible, legal, entering, moving) = map(int, p[1:11])
+            if trial != c["trial"]:
+                continue
+            tx, ty, dx, dy = map(float, p[11:15])
+            target_moving, detector, construction = map(int, p[15:18])
+            c["samples"] += 1
+            if alive and not captured and target_alive:
+                d = math.hypot(tx-dx, ty-dy)
+                c["closest"] = min(d, c["closest"]) if c["closest"] is not None else d
+                c["visible_samples"] += visible
+                c["enter_samples"] += entering
+            c["target_moving_samples"] += target_moving
+            c["construction_samples"] += construction
+            c["last_state"] = dict(frame=frame, alive=alive, captured=captured, target_alive=target_alive,
+                                   visible=visible, legal=legal, entering=entering, moving=moving, detector=detector)
+        elif tag == "GX_QA_HIJACK_END" and cases:
+            c = cases[-1]
+            frame, player, trial, captured, alive, target_alive = map(int, p[1:])
+            if c["trial"] == trial:
+                c.update(complete=True, end_captured=bool(captured), end_alive=bool(alive), end_target_alive=bool(target_alive))
+        elif tag in ("GX_FOOT_AMBUSH_WAIT", "GX_FOOT_HIJACK_SITE", "GX_FOOT_HIJACK_TRACK", "GX_FOOT_HIJACK_DIRECTION", "GX_FOOT_HIJACK_ATTEMPT", "GX_FOOT_HIJACK_EVAL", "GX_FOOT_HIJACK_CANCEL", "GX_FOOT_HIJACK_EXIT", "GX_FOOT_HIJACK_FLANK",
+                     "GX_HIJACK_ENTER_RESULT", "GX_HIJACK_ACTUAL"):
+            c = actors.get(int(p[3]))
+            if not c:
+                continue
+            if tag == "GX_FOOT_AMBUSH_WAIT":
+                c["ambush_waits"] += 1
+                continue
+            if tag == "GX_FOOT_HIJACK_SITE":
+                c["site_orders"] += 1
+                continue
+            if int(p[4]) != c["target"]:
+                continue
+            if tag == "GX_FOOT_HIJACK_TRACK":
+                c["tracks"] += 1
+            elif tag == "GX_FOOT_HIJACK_DIRECTION":
+                c["direction_orders"] += 1
+                c["direction_max_distance"] = max(c["direction_max_distance"], float(p[8]))
+                c["direction_max_age_seconds"] = max(c["direction_max_age_seconds"], int(p[7])/30)
+            elif tag == "GX_FOOT_HIJACK_ATTEMPT":
+                c["attempts"] += 1
+            elif tag == "GX_FOOT_HIJACK_EVAL":
+                c["evals"][p[6]] += 1
+            elif tag == "GX_FOOT_HIJACK_CANCEL":
+                c["cancels"] += 1
+            elif tag == "GX_FOOT_HIJACK_FLANK":
+                c["flanks"] += 1
+            elif tag == "GX_FOOT_HIJACK_EXIT":
+                c["enter_exits"] += int(p[5])
+            elif tag == "GX_HIJACK_ENTER_RESULT":
+                c["engine_results"][p[5] + ":" + p[6]] += 1
+            elif c["capture_frame"] is None:
+                c["capture_frame"] = int(p[1])
+    for c in cases:
+        # A claimed success needs the engine's source-linked capture, not an issued order.
+        c["actual_capture"] = c["capture_frame"] is not None
+        c["success"] = c["actual_capture"] and c.get("end_captured", False)
+        c["capture_seconds"] = round((c["capture_frame"]-c["frame"])/30, 2) if c["capture_frame"] is not None else None
+        c["closest"] = round(c["closest"], 1) if c["closest"] is not None else None
+        if c["success"]:
+            reason = "captured"
+        elif not c["complete"]:
+            reason = "incomplete"
+        elif c["actual_capture"]:
+            reason = "captured-then-destroyed" if not c["end_target_alive"] else "captured-not-retained"
+        elif not c["end_alive"]:
+            reason = "hijacker-lost"
+        elif not c["end_target_alive"]:
+            reason = "target-lost"
+        elif not c["attempts"]:
+            non_hidden = Counter({k: v for k, v in c["evals"].items() if k != "hidden"})
+            reason = "no-order:" + ((non_hidden or c["evals"]).most_common(1)[0][0] if c["evals"] else "no-target-evaluation")
+        elif c["cancels"] or c["enter_exits"]:
+            reason = "policy-replan"
+        elif c["engine_results"]:
+            reason = "engine-enter-ended"
+        else:
+            reason = "chase-timeout"
+        c["outcome"] = reason
+    return cases
+
+
+def summary_hijack(cases):
+    good = [c for c in cases if c["complete"]]
+    lines = ["# Hijacker focused matrix", f"Completed: {len(good)}/{len(cases)}; captured: {sum(c['success'] for c in good)}/{len(good)}.",
+             f"Actual ownership changes: {sum(c.get('actual_capture', c['capture_frame'] is not None) for c in good)}/{len(good)}; retained at end: {sum(c['success'] for c in good)}; lost before capture: {sum(not c['end_alive'] and c['capture_frame'] is None for c in good)}.",
+             "", "| Movement | Captured | Mean capture s | Main failures |", "|---|---:|---:|---|"]
+    for motion in HIJACK_MOTIONS:
+        group = [c for c in good if c["motion"] == motion]
+        successes = [c["capture_seconds"] for c in group if c["success"]]
+        fails = Counter(c["outcome"] for c in group if not c["success"])
+        lines.append(f"| {motion} | {len(successes)}/{len(group)} | {statistics.mean(successes):.2f} | {dict(fails)} |" if successes
+                     else f"| {motion} | 0/{len(group)} | - | {dict(fails)} |")
+    if any(c.get("defense") for c in good):
+        lines += ["", "| Detector case | Actual captures | Retained | Lost before capture |", "|---|---:|---:|---:|"]
+        for kind, label in enumerate(("Outside real radius", "Detour required", "Close risky capture")):
+            group = [c for c in good if c.get("defense", {}).get("kind") == kind]
+            lines.append(f"| {label} | {sum(c['capture_frame'] is not None for c in group)}/{len(group)} | {sum(c['success'] for c in group)} | {sum(not c['end_alive'] and c['capture_frame'] is None for c in group)} |")
+    lines += ["", "| Trial | Motion | Distance | Side | Result | Attempts | No-target samples | Closest sampled | Capture s | Construction samples |",
+              "|---:|---|---:|---:|---|---:|---:|---:|---:|---:|"]
+    for c in good:
+        lines.append(f"| {c['trial']} | {c['motion']} | {c['distance']} | {c['side']} | {c['outcome']} | {c['attempts']} | {c['cancels']} | {c['closest']} | {c['capture_seconds']} | {c['construction_samples']} |")
+    return "\n".join(lines)
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("scenario", choices=["buster", "buster-split", "buster-confirm", "buster-adaptive", "buster-preferred-stage", "bus", "demo", "demo-salvage", "oil"])
+    p.add_argument("scenario", choices=["buster", "buster-split", "buster-confirm", "buster-adaptive", "buster-preferred-stage", "bus", "demo", "demo-salvage", "oil", "hijack", "hijack-detector"])
     p.add_argument("--exe", required=True, type=Path)
     p.add_argument("--asset-path", required=True, type=Path)
     p.add_argument("--out", required=True, type=Path)
@@ -218,12 +345,15 @@ def main():
     p.add_argument("--rules", type=int, default=204)
     p.add_argument("--timeout", type=int, default=600)
     p.add_argument("--require-success", action="store_true", help="For demo fixtures, fail unless actual source-linked objectives succeed")
+    p.add_argument("--min-capture-rate", type=float, help="Fail hijack matrix if actual capture fraction is below this value (0..1)")
     args = p.parse_args()
+    if args.min_capture_rate is not None and (not args.scenario.startswith("hijack") or not 0 <= args.min_capture_rate <= 1):
+        p.error("--min-capture-rate requires hijack and a value from 0 to 1")
     out = args.out.resolve()
     if out.exists() and any(out.iterdir()):
         p.error("Use an empty output directory")
     out.mkdir(parents=True, exist_ok=True)
-    frames = args.frames or (81100 if args.scenario.startswith("buster") else 5400 if args.scenario.startswith("demo") else 2000 if args.scenario == "oil" else 3600)
+    frames = args.frames or (81100 if args.scenario.startswith("buster") else 5400 if args.scenario.startswith("demo") else 2000 if args.scenario == "oil" else 22050 if args.scenario == "hijack-detector" else 72090 if args.scenario.startswith("hijack") else 3600)
     replay = out / "scenario.rep"
     replay.write_bytes(synthetic(args.fixture.read_bytes(), args.rules, frames, seed=args.seed if args.seed is not None else (31415928 if args.scenario.startswith("demo") else None)))
     log, err = out/"scenario.log", out/"scenario.err"
@@ -238,13 +368,29 @@ def main():
         return path.read_text(encoding="utf8", errors="replace").splitlines()
     lines = read(log)
     complete, last = completion(iter(lines + read(err)), frames, result.returncode)
-    if args.scenario == "oil":
+    if args.scenario.startswith("hijack"):
+        data = parse_hijack(lines)
+        defenses = {int(p[3]): {"kind": int(p[4]), "detector": int(p[5]), "position": list(map(float, p[6:8]))}
+                    for line in lines if (p := line.split()) and p[0] == "GX_QA_HIJACK_DEFENSE"}
+        power = {int(p[3]): [int(p[4]), int(p[5])] for line in lines
+                 if (p := line.split()) and p[0] == "GX_QA_HIJACK_DEFENSE_POWER"}
+        for case in data:
+            if case["trial"] in defenses:
+                case["defense"] = defenses[case["trial"]]
+                case["defense"]["power"] = power.get(case["trial"], [])
+    elif args.scenario == "oil":
         data = parse_oil(lines)
     elif args.scenario.startswith("demo"):
         data = parse_demo(lines)
     else:
         data = parse_buster(lines) if args.scenario.startswith("buster") else parse_bus(lines)
-    if args.scenario.startswith("buster"):
+    if args.scenario.startswith("hijack"):
+        expected = min(12 if args.scenario == "hijack-detector" else 40, max(0, (frames - 88) // (1830 if args.scenario == "hijack-detector" else 1800)))
+        completed = [c for c in data if c["complete"]]
+        scenario_complete = bool(completed) and [c["trial"] for c in completed] == list(range(expected)) and all(
+            c["samples"] > 0 and (args.scenario != "hijack-detector" or (c.get("defense") and len(c["defense"]["power"]) == 2 and c["defense"]["power"][0] >= c["defense"]["power"][1] > 0)) and (c["motion"] != "construction" or (c["site"] and c["construction_samples"] > 0)) and
+            (c["motion"] == "stationary" or c["target_moving_samples"] > 0) for c in completed)
+    elif args.scenario.startswith("buster"):
         expected = min(90, max(0, (frames - 88) // 900))
         scenario_complete = bool(data) and sum(c["complete"] for c in data) >= expected
     elif args.scenario.startswith("demo") or args.scenario == "oil":
@@ -255,11 +401,13 @@ def main():
                     rules=args.rules, exe_sha256=sha256(exe), seconds=round(time.monotonic()-start, 1),
                     errors=[x for x in lines if x.startswith("GX_QA_ERROR")], data=data)
     (out/"results.json").write_text(json.dumps(manifest, indent=2), encoding="utf8")
-    report = summary_buster(data) if args.scenario.startswith("buster") else json.dumps(data, indent=2)
+    report = summary_hijack(data) if args.scenario.startswith("hijack") else summary_buster(data) if args.scenario.startswith("buster") else json.dumps(data, indent=2)
     print(report)
     print(f"Completed={complete}, last={last}, wall={manifest['seconds']}s")
     (out/"summary.md").write_text(report+"\n", encoding="utf8")
-    return int(not complete or not scenario_complete or bool(manifest["errors"]) or
+    capture_gate_failed = (args.min_capture_rate is not None and
+                           (not completed or sum(c["success"] for c in completed) / len(completed) < args.min_capture_rate))
+    return int(not complete or not scenario_complete or bool(manifest["errors"]) or capture_gate_failed or
                (args.require_success and (args.scenario.startswith("demo") or args.scenario == "oil") and not data["objective_success"]))
 
 

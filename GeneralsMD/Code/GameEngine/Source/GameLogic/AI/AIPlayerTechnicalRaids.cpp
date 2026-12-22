@@ -430,6 +430,8 @@ void AIPlayer::doTechnicalRaids()
 	const Bool splitDemo=TheGameLogic->followsAIRules(AI_RULES_SPLIT_DEMO_RAID);
 	const Bool clearance=TheGameLogic->followsAIRules(AI_RULES_RAID_CLEARANCE);
 	const Bool holdFire=TheGameLogic->followsAIRules(AI_RULES_DEMO_HOLD_FIRE);
+	const Bool blastRoute=TheGameLogic->followsAIRules(AI_RULES_DEMO_BLAST_ROUTE);
+	const Bool releasedBlastRoute=TheGameLogic->followsAIRules(AI_RULES_DEMO_BLAST_ROUTE_RELEASE);
 	const Int me = m_player->getPlayerIndex();
 	const Team *own = m_player->getDefaultTeam();
 	const Real homeSqr = sqr(m_baseRadius * 1.5f);
@@ -520,9 +522,49 @@ void AIPlayer::doTechnicalRaids()
 		}
 		return TRUE;
 	};
+	// A safe departure is not enough: the next route must not take the
+	// transport back past the still-live first group or their objective.
+	auto liveDemoCrew = [&](const ObjectID (&crew)[5]) {
+		for (ObjectID id:crew)
+			if (const Object *r=TheGameLogic->findObjectByID(id))
+				if (!r->isEffectivelyDead() && !r->isContained() && r->getControllingPlayer()==m_player) return TRUE;
+		return FALSE;
+	};
+	auto previousBlastActive = [&](const Object *vehicle) {
+		return blastRoute && now<m_demoPreviousUntil &&
+		    (vehicle->getID()==m_demoContinueRide || vehicle->getID()==m_demoRaidRide) &&
+		    liveDemoCrew(m_demoPreviousCrew);
+	};
+	auto raidBlastLeg = [&](const Object *vehicle,const Coord3D &a,const Coord3D &b) {
+		if (!blastRoute) return TRUE;
+		auto clearCircle = [&](const Coord3D &c) {
+			const Real dx=b.x-a.x,dy=b.y-a.y,len=dx*dx+dy*dy;
+			const Real vx=c.x-a.x,vy=c.y-a.y,dot=vx*dx+vy*dy;
+			const Real t=len>0.0f?max(0.0f,min(1.0f,dot/len)):0.0f;
+			const Real radius=sqr(400.0f);
+			return sqr(vx-t*dx)+sqr(vy-t*dy)>=radius ||
+			       (wingDist(a,c)<radius && dot<=0.0f && wingDist(b,c)>wingDist(a,c));
+		};
+		auto clearGroup = [&](const ObjectID (&crew)[5],ObjectID target) {
+			if (!liveDemoCrew(crew)) return TRUE;
+			if (const Object *t=TheGameLogic->findObjectByID(target))
+				if (!clearCircle(*t->getPosition())) return FALSE;
+			for (ObjectID id:crew)
+				if (const Object *r=TheGameLogic->findObjectByID(id))
+					if (!r->isEffectivelyDead() && !r->isContained() && r->getControllingPlayer()==m_player &&
+					    !clearCircle(*r->getPosition())) return FALSE;
+			return TRUE;
+		};
+		if (previousBlastActive(vehicle) && !clearGroup(m_demoPreviousCrew,m_demoPreviousTarget)) return FALSE;
+		if (vehicle->getID()==m_demoRaidRide && m_demoRaidStart && now-m_demoRaidStart<25u*second &&
+		    (!releasedBlastRoute || m_demoRaidReleased) &&
+		    !clearGroup(m_demoRaidCrew,m_demoRaidTarget)) return FALSE;
+		return TRUE;
+	};
 	// Validate the route the vehicle can actually traverse, including bends around terrain.
 	auto safePath = [&](Object *vehicle, const Coord3D &from, const Coord3D &to, Real *length = nullptr, const Coord3D *blast = nullptr) -> Bool {
 		auto clearLeg = [&](const Coord3D &a, const Coord3D &b) -> Bool {
+			if (wingDist(a,b)>sqr(1.0f) && !raidBlastLeg(vehicle,a,b)) return FALSE;
 			if (!blast) return TRUE;
 			const Real dx = b.x-a.x, dy=b.y-a.y, lenSq=dx*dx+dy*dy;
 			const Real t=lenSq>0 ? max(0.0f,min(1.0f,((blast->x-a.x)*dx+(blast->y-a.y)*dy)/lenSq)) : 0.0f;
@@ -1278,7 +1320,7 @@ void AIPlayer::doTechnicalRaids()
 			for (const Defense &d : defenses) exposed |= wingDist(from,d.pos)<sqr(d.radius);
 			if (moving)
 			{
-				unsafe=!safeLeg(from,*goal);
+				unsafe=!safeLeg(from,*goal) || !raidBlastLeg(o,from,*goal);
 				if (Path *path=ai->getPath())
 				{
 					PathNode *nearest=nullptr;
@@ -1288,8 +1330,8 @@ void AIPlayer::doTechnicalRaids()
 					Coord3D at=from;
 					unsafe=FALSE;
 					for (PathNode *n=nearest?nearest->getNextOptimized():nullptr;n && !unsafe;n=n->getNextOptimized())
-					{ unsafe=!safeLeg(at,*n->getPosition()); at=*n->getPosition(); }
-					if (!unsafe) unsafe=!safeLeg(at,*goal);
+					{ unsafe=!safeLeg(at,*n->getPosition()) || !raidBlastLeg(o,at,*n->getPosition()); at=*n->getPosition(); }
+					if (!unsafe) unsafe=!safeLeg(at,*goal) || !raidBlastLeg(o,at,*goal);
 				}
 			}
 			if (TheGlobalData->m_aiTrace)
@@ -1309,7 +1351,7 @@ void AIPlayer::doTechnicalRaids()
 			Coord3D exit={};
 			if (nearbySite &&
 			    wingDist(from,site.point)<sqr(demoHandoff ? 85.0f : 125.0f) &&
-			    safeLeg(from,*site.target->getPosition()) &&
+			    safeLeg(from,*site.target->getPosition()) && raidBlastLeg(o,from,site.point) &&
 			    (!demoHandoff || (wingDist(from,*site.target->getPosition())>=sqr(170.0f) &&
 			         m_demoRaidRide==INVALID_ID && chooseBlastExit(o,from,*site.target->getPosition(),&exit))))
 			{
@@ -1371,6 +1413,13 @@ void AIPlayer::doTechnicalRaids()
 					if (TheGlobalData->m_aiTrace) printf("GX_RAID_GO %u %d %d %d %d %.0f %.0f\n",now,me,int(o->getID()),int(opening),aboard,site.point.x,site.point.y);
 					continue;
 				}
+			}
+			if (previousBlastActive(o))
+			{
+				// No safe immediate route: wait for the first detonation instead of crossing it.
+				if (!ai->isIdle()) ai->aiIdle(CMD_FROM_AI);
+				if (TheGlobalData->m_aiTrace) printf("GX_RAID_BLAST_HOLD %u %d %d %d\n",now,me,int(o->getID()),int(m_demoPreviousTarget));
+				continue;
 			}
 			if (!home || (retreatReserved && wingDist(from,m_baseCenter)>sqr(450.0f))) abortRaid(o);
 			else ai->aiIdle(CMD_FROM_AI);

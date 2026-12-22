@@ -26,6 +26,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "MaverickAI.h"
 #include "GameLogic/Module/StealthUpdate.h"
+#include "GameLogic/Module/StealthDetectorUpdate.h"
 #include "Common/ActionManager.h"
 
 using namespace MaverickAI;
@@ -306,6 +307,84 @@ Bool clearGroundRoute(const Object *unit,const Coord3D &from,const Coord3D &to,
 	if (length) *length=total+WWMath::Sqrtf(wingDist(at,to));
 	return clear;
 }
+// A detector circle is not a terrain obstacle in the stock pathfinder. Test
+// both real ground legs through a waypoint outside the circle, not just the
+// intersection of straight lines. A short capture commitment may instead be
+// accepted if the real path has very little exposure.
+Real exposedLeg(const Coord3D &a,const Coord3D &b,const std::vector<RouteCircle> &circles)
+{
+	const Real dx=b.x-a.x,dy=b.y-a.y,len=dx*dx+dy*dy;
+	if (len<=0.0f) return 0.0f;
+	const Real distance=WWMath::Sqrtf(len);
+	Real total=0;
+	for (const RouteCircle &c:circles)
+	{
+		const Real vx=c.center.x-a.x,vy=c.center.y-a.y;
+		const Real t=(vx*dx+vy*dy)/len;
+		const Real h2=sqr(vx-t*dx)+sqr(vy-t*dy);
+		if (h2>=sqr(c.radius)) continue;
+		const Real span=WWMath::Sqrtf(max(0.0f,sqr(c.radius)-h2))/distance;
+		total+=distance*max(0.0f,min(1.0f,t+span)-max(0.0f,t-span));
+	}
+	return total;
+}
+Bool limitedExposureRoute(const Object *unit,const Coord3D &from,const Coord3D &to,
+                          const Coord3D &contact,const std::vector<RouteCircle> &circles,Real *exposure)
+{
+	if (!onMap(to) || !canWalk(unit,from,to)) return FALSE;
+	Path *path=TheAI->pathfinder()->findGroundPath(&from,&to,1,FALSE);
+	if (!path) return FALSE;
+	Bool reached=path->getLastNode() && wingDist(*path->getLastNode()->getPosition(),to)<sqr(75.0f);
+	Coord3D at=from;
+	Real length=0,risk=0;
+	for (PathNode *n=path->getFirstNode();n && reached;n=n->getNextOptimized())
+	{
+		const Coord3D next=*n->getPosition();
+		length+=WWMath::Sqrtf(wingDist(at,next));risk+=exposedLeg(at,next,circles);at=next;
+	}
+	deleteInstance(path);
+	length+=WWMath::Sqrtf(wingDist(at,to))+WWMath::Sqrtf(wingDist(to,contact));
+	risk+=exposedLeg(at,to,circles)+exposedLeg(to,contact,circles);
+	*exposure=risk;
+	return reached && length<=240.0f && risk<=90.0f;
+}
+Bool detectorFlank(Object *unit,const Coord3D &from,const Coord3D &to,
+                   const std::vector<RouteCircle> &circles,Coord3D *way,Real *costOut)
+{
+	if (circles.empty() || !onMap(to)) return FALSE;
+	for (const RouteCircle &c:circles) if (wingDist(to,c.center)<sqr(c.radius)) return FALSE;
+	struct Way { Coord3D point; Real bound; };
+	std::vector<Way> candidates;
+	for (const RouteCircle &c:circles)
+	{
+		if (clearRouteLeg(from,to,{c}) && wingDist(from,c.center)>sqr(c.radius+350.0f)) continue;
+		const Real heading=WWMath::Atan2f(to.y-c.center.y,to.x-c.center.x);
+		for (Real scale:{1.4f,2.0f})
+			for (Int j=0;j<12;++j)
+			{
+				const Real a=heading+2.0f*PI*j/12.0f,radius=c.radius*scale+35.0f;
+				Coord3D p={c.center.x+radius*Cos(a),c.center.y+radius*Sin(a),0};
+				if (!onMap(p)) continue;
+				p.z=TheTerrainLogic->getGroundHeight(p.x,p.y);
+				if (!TheAI->pathfinder()->adjustToPossibleDestination(unit,unit->getAI()->getLocomotorSet(),&p) ||
+				    !onMap(p) || wingDist(p,from)<sqr(85.0f) || !clearRouteLeg(from,p,circles) || !clearRouteLeg(p,to,circles)) continue;
+				candidates.push_back({p,WWMath::Sqrtf(wingDist(from,p))+WWMath::Sqrtf(wingDist(p,to))});
+			}
+	}
+	std::stable_sort(candidates.begin(),candidates.end(),[](const Way &a,const Way &b){return a.bound<b.bound;});
+	Real best=1.0e9f;
+	Int probes=0;
+	for (const Way &w:candidates)
+	{
+		if (w.bound>=best || probes++>=12) break;
+		Real a=0,b=0;
+		if (clearGroundRoute(unit,from,w.point,circles,&a) && clearGroundRoute(unit,w.point,to,circles,&b) && a+b<best)
+		{best=a+b;*way=w.point;}
+	}
+	if (best==1.0e9f) return FALSE;
+	*costOut=best;return TRUE;
+}
+
 }
 
 Bool AIPlayer::safeSneakPath(const Object *unit,const Coord3D &from,const Coord3D &to) const
@@ -332,6 +411,16 @@ Bool AIPlayer::doOpeningHijack(Object *thief)
 	const Bool expansion=TheGameLogic->followsAIRules(AI_RULES_HIJACK_EXPANSION);
 	const Bool refined=TheGameLogic->followsAIRules(AI_RULES_RAID_CLEARANCE);
 	const Bool reposition=TheGameLogic->followsAIRules(AI_RULES_HIJACK_REPOSITION);
+	const Bool track=TheGameLogic->followsAIRules(AI_RULES_HIJACK_TRACK);
+	const Bool scoutWait=TheGameLogic->followsAIRules(AI_RULES_HIJACK_SCOUT_WAIT);
+	const Bool directional=TheGameLogic->followsAIRules(AI_RULES_HIJACK_DIRECTIONAL_SEARCH);
+	const Bool alternate=TheGameLogic->followsAIRules(AI_RULES_HIJACK_ALT_APPROACH);
+	const Bool precise=TheGameLogic->followsAIRules(AI_RULES_HIJACK_DETECTOR_ROUTE);
+	const Bool fresh=TheGameLogic->followsAIRules(AI_RULES_HIJACK_FRESH_RECON);
+	if (track && m_earlyFootTrackActor!=thief->getID())
+	{
+		m_earlyFootTrackActor=thief->getID();m_earlyFootTrackTarget=INVALID_ID;m_earlyFootSeenFrame=0;
+	}
 	if (priority && TheGlobalData->m_aiTrace && (now/(LOGICFRAMES_PER_SECOND))%5==0)
 	{
 		const Coord3D *dest=ai->getGoalPosition();
@@ -341,37 +430,358 @@ Bool AIPlayer::doOpeningHijack(Object *thief)
 	Eyes eyes;
 	gatherEyes(m_player,&eyes);
 	std::vector<RouteCircle> circles;
-	for (Int i=0;i<eyes.count;++i) circles.push_back({eyes.at[i],350.0f});
-	Object *best=nullptr;
-	Real bestScore=-1.0e9f;
+	if (!precise)
+		for (Int i=0;i<eyes.count;++i) circles.push_back({eyes.at[i],350.0f});
+	else
+	{
+		const NameKeyType key=TheNameKeyGenerator->nameToKey("StealthDetectorUpdate");
+		for (Object *o=TheGameLogic->getFirstObject();o && circles.size()<MAX_EYES;o=o->getNextObject())
+		{
+			if (o->isEffectivelyDead() || m_player->getRelationship(o->getTeam())!=ENEMIES || !maverickKnowsAbout(o,me)) continue;
+			const auto *module=static_cast<const StealthDetectorUpdate *>(o->findUpdateModule(key));
+			if (!module) continue;
+			const Real radius=module->detectionRadiusFor(thief);
+			if (radius<=0.0f) continue;
+			circles.push_back({*o->getPosition(),radius+10.0f});
+			if (TheGlobalData->m_aiTrace && now% (5u*LOGICFRAMES_PER_SECOND)<LOGICFRAMES_PER_SECOND && wingDist(from,*o->getPosition())<sqr(radius+350.0f))
+				printf("GX_FOOT_HIJACK_DETECTOR %u %d %d %d %.0f %.1f\n",now,me,int(thief->getID()),int(o->getID()),radius,WWMath::Sqrtf(wingDist(from,*o->getPosition())));
+		}
+	}
+	auto nearDetector=[&](const Coord3D &p) {
+		for (const RouteCircle &c:circles) if (wingDist(p,c.center)<sqr(c.radius)) return TRUE;
+		return FALSE;
+	};
+	if (fresh)
+	{
+		if (m_earlyFootReconActor!=thief->getID())
+		{
+			m_earlyFootReconActor=thief->getID();
+			for (FootSiteMemory &site:m_earlyFootSites) site={};
+			for (FootVisit &visit:m_earlyFootVisits) visit={};
+		}
+		// Remember actual reached goals, not merely attempted move orders.
+		if (m_earlyFootProgressFrame && wingDist(from,m_earlyFootGoal)<sqr(95.0f))
+		{
+			FootVisit *oldest=&m_earlyFootVisits[0];Bool recorded=FALSE;
+			for (FootVisit &v:m_earlyFootVisits)
+			{
+				if (v.frame && wingDist(v.point,from)<sqr(140.0f)) recorded=TRUE;
+				if (v.frame<oldest->frame) oldest=&v;
+			}
+			if (!recorded) {oldest->point=from;oldest->frame=now;}
+		}
+		// Compare real construction percentages over consecutive visible
+		// samples. An abandoned foundation isn't proof of a nearby builder.
+		for (Object *o=TheGameLogic->getFirstObject();o;o=o->getNextObject())
+		{
+			if (o->isEffectivelyDead() || !o->isKindOf(KINDOF_STRUCTURE) ||
+			    m_player->getRelationship(o->getTeam())!=ENEMIES || o->getShroudedStatus(me)>OBJECTSHROUD_PARTIAL_CLEAR ||
+			    !maverickKnowsAbout(o,me) || !o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION)) continue;
+			FootSiteMemory *memory=&m_earlyFootSites[0];
+			for (FootSiteMemory &site:m_earlyFootSites)
+			{
+				if (site.id==o->getID()) {memory=&site;break;}
+				if (site.seen<memory->seen) memory=&site;
+			}
+			const Real percent=o->getConstructionPercent();
+			if (memory->id!=o->getID()) { *memory={};memory->id=o->getID(); }
+			else if (memory->seen && now-memory->seen<=3u*LOGICFRAMES_PER_SECOND && percent>memory->percent+0.1f) memory->progress=now;
+			memory->percent=percent;memory->seen=now;
+		}
+	}
+	auto activeSite=[&](ObjectID id) {
+		for (const FootSiteMemory &m:m_earlyFootSites)
+			if (m.id==id && m.seen==now && m.progress && now-m.progress<=7u*LOGICFRAMES_PER_SECOND) return TRUE;
+		return FALSE;
+	};
+	auto recentVisitPenalty=[&](const Coord3D &p) {
+		Real cost=0;
+		for (const FootVisit &v:m_earlyFootVisits)
+			if (v.frame && now-v.frame<45u*LOGICFRAMES_PER_SECOND && wingDist(p,v.point)<sqr(230.0f)) cost+=210.0f;
+		return cost;
+	};
+	Object *best=nullptr,*blockedDozer=nullptr;
+	Real bestRisk=0.0f;
+	Real bestScore=-1.0e9f,blockedScore=-1.0e9f;
 	for (Object *e=TheGameLogic->getFirstObject();e;e=e->getNextObject())
 	{
 		if (e->isEffectivelyDead() || !e->isKindOf(KINDOF_VEHICLE) || e->isKindOf(KINDOF_AIRCRAFT) ||
-		    m_player->getRelationship(e->getTeam())!=ENEMIES || !maverickKnowsAbout(e,me) ||
-		    !usefulHijackVehicle(e) || !TheActionManager->canHijackVehicle(thief,e,CMD_FROM_AI) || TheGameLogic->isNoRushProtected(e,m_player)) continue;
+		    m_player->getRelationship(e->getTeam())!=ENEMIES) continue;
 		const Bool dozer=e->isKindOf(KINDOF_DOZER), truck=e->isKindOf(KINDOF_HARVESTER);
 		const Real d=WWMath::Sqrtf(wingDist(from,*e->getPosition()));
+		auto trace = [&](const char *reason) {
+			if (TheGlobalData->m_aiTrace && dozer && d<=1200.0f)
+				printf("GX_FOOT_HIJACK_EVAL %u %d %d %d %.1f %s\n",now,me,int(thief->getID()),int(e->getID()),d,reason);
+		};
+		if (!maverickKnowsAbout(e,me)) {trace("hidden");continue;}
+		if (!usefulHijackVehicle(e) || !TheActionManager->canHijackVehicle(thief,e,CMD_FROM_AI)) {trace("illegal");continue;}
+		if (TheGameLogic->isNoRushProtected(e,m_player)) {trace("protected");continue;}
 		if (d> (dozer?1200.0f:500.0f)) continue;
 		// During this experiment seek construction vehicles specifically.
 		// Other vehicles are a fallback only after reaching enemy territory.
 		const Real value=(dozer?3500.0f:truck?1800.0f:1000.0f) - d +
 		    (expansion && !dozer && e->isKindOf(KINDOF_CAN_ATTACK) ? min(700.0f,Real(e->getTemplate()->calcCostToBuild(e->getControllingPlayer()))*0.25f) : 0.0f);
-		if (value<=bestScore) continue;
+		if (value<=bestScore) {trace("lower-priority");continue;}
 		const Coord3D approach=maverickComputeOffsetToward(*e->getPosition(),from,35.0f);
-		if (!clearRouteLeg(approach,*e->getPosition(),circles) ||
-		    !clearGroundRoute(thief,from,approach,circles)) continue;
-		best=e; bestScore=value;
+		const Bool contactClear=clearRouteLeg(approach,*e->getPosition(),circles);
+		const Bool pathClear=contactClear && clearGroundRoute(thief,from,approach,circles);
+		Real risk=0.0f;
+		if (!pathClear)
+		{
+			// The builder is worth more than the scout. Accept only a brief,
+			// close visible Dozer commitment, never blind exposure for scouting.
+			if (!(precise && dozer && d<=200.0f && limitedExposureRoute(thief,from,approach,*e->getPosition(),circles,&risk)))
+			{
+				trace(contactClear?"path":"hazard");
+				if (alternate && dozer && (contactClear || precise) && value>blockedScore) {blockedDozer=e;blockedScore=value;}
+				continue;
+			}
+		}
+		trace("eligible");
+		best=e; bestScore=value;bestRisk=risk;
+	}
+	auto observe = [&](Object *builder) {
+		if (track && builder && builder->isKindOf(KINDOF_DOZER))
+		{
+			const Coord3D p=*builder->getPosition(); // caller selected only while visible
+			Coord3D lead=p;
+			if (m_earlyFootTrackTarget==builder->getID() && m_earlyFootSeenFrame && now>m_earlyFootSeenFrame &&
+			    now-m_earlyFootSeenFrame<=2u*LOGICFRAMES_PER_SECOND)
+			{
+				const Real dx=p.x-m_earlyFootLastSeen.x,dy=p.y-m_earlyFootLastSeen.y;
+				const Real d=WWMath::Sqrtf(dx*dx+dy*dy);
+				if (d>1.0f)
+				{
+					const Real scale=min(220.0f/d,Real(3u*LOGICFRAMES_PER_SECOND)/Real(now-m_earlyFootSeenFrame));
+					lead.x+=dx*scale;lead.y+=dy*scale;
+				if (onMap(lead)) lead.z=TheTerrainLogic->getGroundHeight(lead.x,lead.y);
+				else lead=p;
+				}
+			}
+			m_earlyFootTrackTarget=builder->getID();m_earlyFootSeenFrame=now;
+			m_earlyFootLastSeen=p;m_earlyFootTrackGoal=lead;
+		}
+	};
+	// A cheap rejection at one approach tile need not mean the Dozer is
+	// unreachable. Try other feet positions, snap them to valid destinations,
+	// and verify both the route to the alternative and the final contact leg.
+	if (alternate && blockedDozer && blockedScore>bestScore)
+	{
+		const Coord3D center=*blockedDozer->getPosition();
+		const Real contactRadius=max(35.0f,blockedDozer->getGeometryInfo().getBoundingCircleRadius()+15.0f);
+		struct Approach {Coord3D point; Real lowerBound;};
+		std::vector<Approach> points;
+		const Real theta=WWMath::Atan2f(from.y-center.y,from.x-center.x);
+		for (Real radius:{contactRadius,contactRadius+65.0f,contactRadius+130.0f})
+			for (Int j=0;j<8;++j)
+			{
+				const Real a=theta+2.0f*PI*j/8.0f;
+				Coord3D p={center.x+radius*Cos(a),center.y+radius*Sin(a),0};
+				if (!onMap(p)) continue;
+				p.z=TheTerrainLogic->getGroundHeight(p.x,p.y);
+				const Coord3D raw=p;
+				if (!TheAI->pathfinder()->adjustToPossibleDestination(thief,ai->getLocomotorSet(),&p) ||
+				    !onMap(p) || wingDist(p,raw)>sqr(90.0f) || !clearRouteLeg(p,center,circles)) continue;
+				const Real remaining=WWMath::Sqrtf(wingDist(p,center));
+				if (remaining<20.0f || remaining>contactRadius+155.0f) continue;
+				points.push_back({p,WWMath::Sqrtf(wingDist(from,p))+remaining});
+			}
+		std::stable_sort(points.begin(),points.end(),[](const Approach &a,const Approach &b){return a.lowerBound<b.lowerBound;});
+		Real bestCost=1.0e9f;
+		Coord3D dest{};
+		Int probes=0;
+		for (const Approach &a:points)
+		{
+			if (a.lowerBound>=bestCost || probes++>=8) break;
+			Real length=0;
+			if (!clearGroundRoute(thief,from,a.point,circles,&length)) continue;
+			// The contact tile must itself be valid and connected, rather than
+			// merely a waypoint on the wrong side of a cliff or building.
+			Coord3D contact=maverickComputeOffsetToward(center,a.point,contactRadius);
+			const Coord3D raw=contact;
+			if (!TheAI->pathfinder()->adjustToPossibleDestination(thief,ai->getLocomotorSet(),&contact) ||
+				!onMap(contact) || wingDist(contact,raw)>sqr(45.0f) ||
+				wingDist(contact,center)>sqr(contactRadius+45.0f) || !clearRouteLeg(contact,center,circles)) continue;
+			Real onward=0;
+			if (wingDist(a.point,contact)>sqr(25.0f) && !clearGroundRoute(thief,a.point,contact,circles,&onward)) continue;
+			const Real cost=length+onward+WWMath::Sqrtf(wingDist(contact,center));
+			if (cost<bestCost) {bestCost=cost;dest=a.point;}
+		}
+		if (bestCost<1.0e9f)
+		{
+			if (wingDist(from,dest)<sqr(50.0f) && wingDist(from,center)<sqr(contactRadius+50.0f)) best=blockedDozer;
+			else if (wingDist(from,dest)>sqr(50.0f))
+			{
+				if (wingDist(from,m_earlyFootProgressPos)>sqr(50.0f))
+					{m_earlyFootProgressPos=from;m_earlyFootProgressFrame=now;}
+				const Coord3D *goal=ai->getGoalPosition();
+				const Bool stalled=m_earlyFootProgressFrame && now-m_earlyFootProgressFrame>=5u*LOGICFRAMES_PER_SECOND;
+				if (!stalled || wingDist(dest,m_earlyFootGoal)>sqr(90.0f))
+				{
+					observe(blockedDozer);
+					if (ai->getEnterTarget() || !ai->isMoving() || !goal || wingDist(*goal,dest)>sqr(110.0f))
+					{
+						ai->aiIdle(CMD_FROM_AI);ai->aiMoveToPosition(&dest,CMD_FROM_AI);
+						m_earlyFootGoal=dest;m_earlyFootProgressPos=from;m_earlyFootProgressFrame=now;
+						if (TheGlobalData->m_aiTrace)
+							printf("GX_FOOT_HIJACK_FLANK %u %d %d %d %.0f %.0f %.1f\n",now,me,int(thief->getID()),int(blockedDozer->getID()),dest.x,dest.y,bestCost);
+					}
+					return TRUE;
+				}
+			}
+		}
+		else if (precise)
+		{
+			Coord3D step{};Real cost=0;
+			// Only try promising near-contact tiles, not every candidate on every tick.
+			for (size_t j=0;j<points.size() && j<4;++j)
+				if (detectorFlank(thief,from,points[j].point,circles,&step,&cost))
+				{
+					observe(blockedDozer);
+					const Coord3D *goal=ai->getGoalPosition();
+					if (!ai->isMoving() || ai->getEnterTarget() || !goal || wingDist(*goal,step)>sqr(90.0f))
+					{
+						ai->aiIdle(CMD_FROM_AI);ai->aiMoveToPosition(&step,CMD_FROM_AI);
+						m_earlyFootGoal=step;m_earlyFootProgressPos=from;m_earlyFootProgressFrame=now;
+						if (TheGlobalData->m_aiTrace) printf("GX_FOOT_HIJACK_DETOUR %u %d %d %d %.0f %.0f %.1f\n",now,me,int(thief->getID()),int(blockedDozer->getID()),step.x,step.y,cost);
+					}
+					return TRUE;
+				}
+			if (!best) observe(blockedDozer);
+		}
+		else if (!best) observe(blockedDozer); // keep the visible lead even when no route is found yet
 	}
 	if (best)
 	{
+		observe(best);
 		if (ai->getEnterTarget()!=best)
 		{
 			ai->aiEnter(best,CMD_FROM_AI);
+			if (precise && bestRisk>0.0f && TheGlobalData->m_aiTrace) printf("GX_FOOT_HIJACK_RISK %u %d %d %d %.1f\n",now,me,int(thief->getID()),int(best->getID()),bestRisk);
 			if (TheGlobalData->m_aiTrace)
 				printf("GX_FOOT_HIJACK_ATTEMPT %u %d %d %d %s\n",now,me,int(thief->getID()),int(best->getID()),best->getTemplate()->getName().str());
 		}
 		return TRUE;
 	}
+	// An AI move issued from inside AI_ENTER is a *temporary* state,
+	// so the old enter target survives and reissues reset locomotion.
+	// Explicitly leave the obsolete enter state before choosing a new walk.
+	if (scoutWait && ai->getEnterTarget())
+	{
+		const ObjectID target=ai->getEnterTarget()->getID();
+		ai->aiIdle(CMD_FROM_AI);
+		if (TheGlobalData->m_aiTrace)
+			printf("GX_FOOT_HIJACK_EXIT %u %d %d %d %d\n",now,me,int(thief->getID()),int(target),int(ai->getEnterTarget()==nullptr));
+	}
+	// A progressing visible construction is stronger evidence than an old
+	// heading. Search the nearest accessible side of that site, not the
+	// hidden builder or its internal orders. Preserve a fresh direct pursuit.
+	if (fresh && (!m_earlyFootSeenFrame || now-m_earlyFootSeenFrame>=6u*LOGICFRAMES_PER_SECOND))
+	{
+		Real score=1.0e9f;Coord3D dest{};ObjectID siteID=INVALID_ID;
+		for (const FootSiteMemory &memory:m_earlyFootSites)
+		{
+			if (!activeSite(memory.id)) continue;
+			Object *site=TheGameLogic->findObjectByID(memory.id);
+			if (!site || wingDist(from,*site->getPosition())>sqr(850.0f)) continue;
+			const Coord3D center=*site->getPosition();
+			const Real radius=site->getGeometryInfo().getMajorRadius()+80.0f;
+			if (wingDist(from,center)<sqr(radius+55.0f)) continue;
+			for (Int i=0;i<8;++i)
+			{
+				const Real a=2.0f*PI*i/8.0f;
+				Coord3D p={center.x+radius*Cos(a),center.y+radius*Sin(a),0};
+				if (!onMap(p) || wingDist(from,p)<sqr(90.0f)) continue;
+				p.z=TheTerrainLogic->getGroundHeight(p.x,p.y);
+				const Real value=WWMath::Sqrtf(wingDist(from,p))+recentVisitPenalty(p);
+				if (value<score && clearGroundRoute(thief,from,p,circles)) {score=value;dest=p;siteID=memory.id;}
+			}
+		}
+		if (siteID!=INVALID_ID)
+		{
+			const Coord3D *goal=ai->getGoalPosition();
+			if (!ai->isMoving() || !goal || wingDist(*goal,dest)>sqr(95.0f))
+			{
+				ai->aiIdle(CMD_FROM_AI);ai->aiMoveToPosition(&dest,CMD_FROM_AI);
+				m_earlyFootGoal=dest;m_earlyFootProgressPos=from;m_earlyFootProgressFrame=now;
+				if (TheGlobalData->m_aiTrace) printf("GX_FOOT_HIJACK_FRESH_SITE %u %d %d %d %.0f %.0f\n",now,me,int(thief->getID()),int(siteID),dest.x,dest.y);
+			}
+			return TRUE;
+		}
+	}
+	// Extend the search corridor from past observations only. Prefer a
+	// reachable point further along the heading, then lateral alternatives
+	// if terrain blocks the center. Stop once the time/distance budget is
+	// exhausted instead of repeatedly going back to the last known point.
+	if (directional && m_earlyFootTrackTarget!=INVALID_ID && m_earlyFootSeenFrame &&
+	    now-m_earlyFootSeenFrame<24u*LOGICFRAMES_PER_SECOND)
+	{
+		const Coord3D last=m_earlyFootLastSeen,lead=m_earlyFootTrackGoal;
+		const Real dx=lead.x-last.x,dy=lead.y-last.y;
+		const Real len=WWMath::Sqrtf(dx*dx+dy*dy);
+		if (len>=20.0f)
+		{
+			const Real ux=dx/len,uy=dy/len;
+			const Real along=(from.x-last.x)*ux+(from.y-last.y)*uy;
+			const Coord3D *goal=ai->getGoalPosition();
+			if (wingDist(from,m_earlyFootProgressPos)>sqr(50.0f))
+				{m_earlyFootProgressPos=from;m_earlyFootProgressFrame=now;}
+			const Bool stalled=m_earlyFootProgressFrame && now-m_earlyFootProgressFrame>=5u*LOGICFRAMES_PER_SECOND;
+			if (fresh && ai->isMoving() && goal && !stalled && wingDist(from,*goal)>sqr(65.0f))
+			{
+				const Real projected=(goal->x-last.x)*ux+(goal->y-last.y)*uy;
+				const Real side=(goal->y-last.y)*ux-(goal->x-last.x)*uy;
+				if (projected>along-25.0f && projected<=650.0f && projected>=0.0f && WWMath::Fabs(side)<=190.0f &&
+				    wingDist(*goal,m_earlyFootGoal)<sqr(90.0f) && clearGroundRoute(thief,from,*goal,circles)) return TRUE;
+			}
+			const Real step=max(120.0f,len);
+			for (Real dist:{step,min(600.0f,step*2.0f),min(600.0f,step*3.0f)})
+			{
+				if (dist<along+45.0f) continue;
+				for (Real side:{0.0f,90.0f,-90.0f,170.0f,-170.0f})
+				{
+					Coord3D p={last.x+ux*dist-uy*side,last.y+uy*dist+ux*side,0};
+					if (!onMap(p) || wingDist(from,p)<sqr(65.0f) ||
+					    (stalled && wingDist(p,m_earlyFootGoal)<sqr(90.0f))) continue;
+					p.z=TheTerrainLogic->getGroundHeight(p.x,p.y);
+					if (!clearGroundRoute(thief,from,p,circles)) continue;
+					if (!ai->isMoving() || !goal || wingDist(*goal,p)>sqr(85.0f))
+					{
+						ai->aiIdle(CMD_FROM_AI);ai->aiMoveToPosition(&p,CMD_FROM_AI);
+						m_earlyFootGoal=p;m_earlyFootProgressPos=from;m_earlyFootProgressFrame=now;
+						if (TheGlobalData->m_aiTrace)
+							printf("GX_FOOT_HIJACK_DIRECTION %u %d %d %d %.0f %.0f %u %.0f %.0f\n",now,me,int(thief->getID()),int(m_earlyFootTrackTarget),p.x,p.y,now-m_earlyFootSeenFrame,dist,side);
+					}
+					return TRUE;
+				}
+			}
+		}
+	}
+	// Follow last observed movement briefly, not the hidden object's current
+	// position or goal. Only real visual contact permits a new enter order.
+	if (track && m_earlyFootTrackTarget!=INVALID_ID && m_earlyFootSeenFrame &&
+	    now-m_earlyFootSeenFrame<10u*LOGICFRAMES_PER_SECOND)
+	{
+		const Coord3D lead=m_earlyFootTrackGoal,last=m_earlyFootLastSeen;
+		for (const Coord3D &p:{lead,last})
+		{
+			if (fresh && wingDist(from,last)>wingDist(p,last)+sqr(100.0f) &&
+			    (from.x-last.x)*(lead.x-last.x)+(from.y-last.y)*(lead.y-last.y)>wingDist(last,lead)) continue;
+			if (!clearGroundRoute(thief,from,p,circles)) continue;
+			if (wingDist(from,p)<sqr(65.0f)) break;
+			const Coord3D *goal=ai->getGoalPosition();
+			if (ai->getEnterTarget() || !ai->isMoving() || !goal || wingDist(*goal,p)>sqr(80.0f))
+			{
+				ai->aiMoveToPosition(&p,CMD_FROM_AI);
+				m_earlyFootGoal=p;m_earlyFootProgressPos=from;m_earlyFootProgressFrame=now;
+				if (TheGlobalData->m_aiTrace)
+					printf("GX_FOOT_HIJACK_TRACK %u %d %d %d %.0f %.0f %u\n",now,me,int(thief->getID()),int(m_earlyFootTrackTarget),p.x,p.y,now-m_earlyFootSeenFrame);
+			}
+			return TRUE;
+		}
+	}
+	if (TheGlobalData->m_aiTrace && ai->getEnterTarget())
+		printf("GX_FOOT_HIJACK_CANCEL %u %d %d %d no-eligible-target\n",now,me,int(thief->getID()),int(ai->getEnterTarget()->getID()));
 	// Preserve a safe ongoing walk, but not an obsolete enter order.
 	const Coord3D *goal=ai->getGoalPosition();
 	Bool stuck=FALSE;
@@ -387,7 +797,7 @@ Bool AIPlayer::doOpeningHijack(Object *thief)
 	if (ai->isMoving() && !ai->getEnterTarget() && goal && wingDist(from,*goal)>sqr(80.0f) &&
 	    (!priority || (m_earlyFootProgressFrame && !stuck && wingDist(*goal,m_earlyFootGoal)<sqr(90.0f))) &&
 	    clearGroundRoute(thief,from,*goal,circles)) return TRUE;
-	struct Candidate { Coord3D point; Real score; ObjectID supply = INVALID_ID; };
+	struct Candidate { Coord3D point; Real score; ObjectID supply = INVALID_ID; ObjectID site = INVALID_ID; };
 	auto vacantSupply = [&](const Object *s) {
 		if (!s || s->isEffectivelyDead() || !s->isKindOf(KINDOF_SUPPLY_SOURCE)) return FALSE;
 		for (Object *b=TheGameLogic->getFirstObject();b;b=b->getNextObject())
@@ -400,8 +810,9 @@ Bool AIPlayer::doOpeningHijack(Object *thief)
 	if (expansion && m_earlyFootAmbushSupply!=INVALID_ID &&
 	    wingDist(from,m_earlyFootAmbushPoint)<sqr(100.0f) &&
 	    now<m_earlyFootAmbushUntil && vacantSupply(TheGameLogic->findObjectByID(m_earlyFootAmbushSupply)) &&
-	    !detectorNear(from,350.0f))
+	    !nearDetector(from))
 	{
+		if (scoutWait) m_earlyFootAmbushUntil=min(m_earlyFootAmbushUntil,now+12u*LOGICFRAMES_PER_SECOND);
 		if (ai->isMoving() || ai->getEnterTarget()) ai->aiIdle(CMD_FROM_AI);
 		if (TheGlobalData->m_aiTrace && (now/LOGICFRAMES_PER_SECOND)%5==0)
 			printf("GX_FOOT_AMBUSH_WAIT %u %d %d %d %.0f %.0f\n",now,me,int(thief->getID()),int(m_earlyFootAmbushSupply),from.x,from.y);
@@ -415,7 +826,7 @@ Bool AIPlayer::doOpeningHijack(Object *thief)
 		if (!p || p==m_player || !p->isPlayableSide() || !p->isPlayerActive() ||
 		    m_player->getRelationship(p->getDefaultTeam())!=ENEMIES ||
 		    !maverickStartPositionLoc(p->getMpStartIndex(),&base)) continue;
-		if (expansion)
+		if (expansion && (!scoutWait || m_earlyFootAmbushSupply==INVALID_ID || now<m_earlyFootAmbushUntil))
 		{
 			Object *primary=nullptr;
 			Real closest=sqr(1200.0f);
@@ -426,6 +837,7 @@ Bool AIPlayer::doOpeningHijack(Object *thief)
 			for (Object *s=TheGameLogic->getFirstObject();s;s=s->getNextObject())
 			{
 				if (s==primary || !vacantSupply(s) || (s->getID()==m_earlyFootAmbushSupply && now>=m_earlyFootAmbushUntil) ||
+				    (scoutWait && m_earlyFootAmbushSupply!=INVALID_ID && s->getID()!=m_earlyFootAmbushSupply) ||
 				    wingDist(*s->getPosition(),base)>sqr(1350.0f) ||
 				    wingDist(*s->getPosition(),base)>=wingDist(*s->getPosition(),m_baseCenter)) continue;
 				const Coord3D center=*s->getPosition();
@@ -446,15 +858,35 @@ Bool AIPlayer::doOpeningHijack(Object *thief)
 				{
 					Coord3D point=maverickComputeOffsetToward(center,base,offset);
 					point.z=TheTerrainLogic->getGroundHeight(point.x,point.y);
-					if (!onMap(point) || detectorNear(point,350.0f) ||
+					if (!onMap(point) || nearDetector(point) ||
 					    (stuck && wingDist(point,m_earlyFootGoal)<sqr(100.0f))) continue;
 					const Real score=WWMath::Sqrtf(wingDist(from,point))-(refined?220.0f:310.0f);
 					candidates.push_back({point,score,s->getID()});
 				}
 			}
 		}
-		for (Real radius:{360.0f,550.0f,750.0f})
-			for (Int j=0;j<8;++j)
+		// Newly visible unfinished sites are a useful lead even if their
+		// builder is obscured. Never scout a site based on fogged state.
+		if (scoutWait)
+			for (Object *site=TheGameLogic->getFirstObject();site;site=site->getNextObject())
+			{
+				if (site->isEffectivelyDead() || site->getControllingPlayer()!=p || !site->isKindOf(KINDOF_STRUCTURE) ||
+				    site->getShroudedStatus(me)>OBJECTSHROUD_PARTIAL_CLEAR || !maverickKnowsAbout(site,me) ||
+				    !site->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION)) continue;
+				const Coord3D center=*site->getPosition();
+				const Real radius=site->getGeometryInfo().getMajorRadius()+80.0f;
+				for (Int j=0;j<8;++j)
+				{
+					const Real a=2.0f*PI*j/8.0f;
+					Coord3D point={center.x+radius*Cos(a),center.y+radius*Sin(a),0};
+					if (!onMap(point) || wingDist(from,point)<sqr(100.0f) || wingDist(point,m_earlyFootGoal)<sqr(110.0f)) continue;
+					point.z=TheTerrainLogic->getGroundHeight(point.x,point.y);
+					const Real bonus=fresh?(activeSite(site->getID())?550.0f:150.0f):380.0f;
+					candidates.push_back({point,WWMath::Sqrtf(wingDist(from,point))-bonus+(fresh?recentVisitPenalty(point):0.0f),INVALID_ID,site->getID()});
+				}
+			}
+		for (Real radius:{200.0f,360.0f,550.0f,750.0f})
+			for (Int j=0; j<(radius==200.0f && !scoutWait?0:8); ++j)
 			{
 				const Real a=2.0f*PI*j/8.0f;
 				Coord3D point={base.x+radius*Cos(a),base.y+radius*Sin(a),0};
@@ -468,6 +900,21 @@ Bool AIPlayer::doOpeningHijack(Object *thief)
 				Real score=WWMath::Sqrtf(wingDist(from,point))+0.65f*radius;
 				if (seen==CELLSHROUD_SHROUDED) score-=180.0f;
 				if (refined && seen==CELLSHROUD_CLEAR) score+=260.0f;
+				if (scoutWait && wingDist(point,m_earlyFootGoal)<sqr(150.0f)) score+=600.0f;
+				if (fresh)
+				{
+					// Prefer actual unexplored coverage over circling the same four
+					// already-visited positions. Sample only the prospective vision area.
+					const Real reach=min(180.0f,thief->getVisionRange()*0.65f);
+					for (Coord3D sample:{point,Coord3D{point.x+reach,point.y,point.z},Coord3D{point.x-reach,point.y,point.z},Coord3D{point.x,point.y+reach,point.z},Coord3D{point.x,point.y-reach,point.z}})
+						if (onMap(sample))
+						{
+							const CellShroudStatus status=ThePartitionManager->getShroudStatusForPlayer(me,&sample);
+							if (status==CELLSHROUD_SHROUDED) score-=70.0f;
+							else if (status!=CELLSHROUD_CLEAR) score-=25.0f;
+						}
+					score+=recentVisitPenalty(point);
+				}
 				candidates.push_back({point,score});
 			}
 	}
@@ -483,6 +930,8 @@ Bool AIPlayer::doOpeningHijack(Object *thief)
 				m_earlyFootAmbushPoint=c.point;
 				if (TheGlobalData->m_aiTrace) printf("GX_FOOT_AMBUSH_PLAN %u %d %d %d %.0f %.0f\n",now,me,int(thief->getID()),int(c.supply),c.point.x,c.point.y);
 			}
+			if (scoutWait && c.site!=INVALID_ID && TheGlobalData->m_aiTrace)
+				printf("GX_FOOT_HIJACK_SITE %u %d %d %d %.0f %.0f\n",now,me,int(thief->getID()),int(c.site),c.point.x,c.point.y);
 			ai->aiMoveToPosition(&c.point,CMD_FROM_AI);
 			if (priority)
 			{
@@ -494,6 +943,18 @@ Bool AIPlayer::doOpeningHijack(Object *thief)
 				printf("GX_FOOT_HIJACK_WALK %u %d %d %.0f %.0f\n",now,me,int(thief->getID()),c.point.x,c.point.y);
 			return TRUE;
 		}
+	if (precise && !circles.empty())
+	{
+		for (size_t j=0;j<candidates.size() && j<4;++j)
+		{
+			const Candidate &c=candidates[j];Coord3D step{};Real cost=0;
+			if (!detectorFlank(thief,from,c.point,circles,&step,&cost) || (stuck && wingDist(step,m_earlyFootGoal)<sqr(100.0f))) continue;
+			ai->aiIdle(CMD_FROM_AI);ai->aiMoveToPosition(&step,CMD_FROM_AI);
+			m_earlyFootGoal=step;m_earlyFootProgressPos=from;m_earlyFootProgressFrame=now;
+			if (TheGlobalData->m_aiTrace) printf("GX_FOOT_HIJACK_DETOUR %u %d %d %d %.0f %.0f %.1f\n",now,me,int(thief->getID()),int(c.site),step.x,step.y,cost);
+			return TRUE;
+		}
+	}
 	if (priority)
 	{
 		// If the starting tile is blocked, seek an adjusted nearby *exit*
@@ -592,7 +1053,7 @@ Bool AIPlayer::doOpeningHijack(Object *thief)
 					if (score>=best || !clearGroundRoute(thief,from,point,circles)) continue;
 					best=score;step=point;
 				}
-			if (best<1.0e9f && (best+40.0f<WWMath::Sqrtf(wingDist(from,toward)) || detectorNear(from,350.0f)))
+			if (best<1.0e9f && (best+40.0f<WWMath::Sqrtf(wingDist(from,toward)) || nearDetector(from)))
 			{
 				ai->aiMoveToPosition(&step,CMD_FROM_AI);
 				m_earlyFootGoal=step;m_earlyFootProgressPos=from;m_earlyFootProgressFrame=now;

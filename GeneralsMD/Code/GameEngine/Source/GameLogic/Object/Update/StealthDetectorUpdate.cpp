@@ -98,6 +98,13 @@ StealthDetectorUpdate::~StealthDetectorUpdate()
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
+Real StealthDetectorUpdate::detectionRadiusFor(const Object *target) const
+{
+	const auto *data=getStealthDetectorUpdateModuleData();
+	if (!target || !target->isKindOfMulti(data->m_extraDetectKindof,data->m_extraDetectKindofNot)) return 0.0f;
+	return data->m_detectionRange>0.0f?data->m_detectionRange:getObject()->getVisionRange();
+}
+
 void StealthDetectorUpdate::setSDEnabled( Bool enabled )
 {
 	m_enabled = enabled;

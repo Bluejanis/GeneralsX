@@ -199,6 +199,7 @@ class TraceReportTest(unittest.TestCase):
     def test_split_delivery_and_real_crates(self):
         result = analyze(["GX_RAID_SPLIT_PLAN 100 2 12 33 2 2",
                           "GX_RAID_SPLIT_CONTINUE 150 2 12 33 2",
+                          "GX_RAID_BLAST_HOLD 155 2 12 33",
                           "GX_FOOT_AMBUSH_PLAN 160 2 11 34 200 300",
                           "GX_FOOT_AMBUSH_WAIT 170 2 11 34 200 300",
                           "GX_FOOT_HIJACK_BLOCKED 180 2 11 12 0 0",
@@ -207,10 +208,48 @@ class TraceReportTest(unittest.TestCase):
                           "GX_SALVAGE_ACTUAL 301 2 12 45 0 1",
                           "GX_SALVAGE_ACTUAL 302 2 13 46 0 1"])
         self.assertEqual(metric(result, "2", "raid_split_confirmed"), 1)
+        self.assertEqual(metric(result, "2", "raid_blast_hold_samples"), 1)
         self.assertEqual(metric(result, "2", "raid_split_remaining_passengers"), 2)
         self.assertEqual(metric(result, "2", "foot_ambush_plans"), 1)
         self.assertEqual(metric(result, "2", "foot_blocked_no_quick_route"), 1)
         self.assertEqual(metric(result, "2", "demo_actual_weapon_upgrades"), 1)
+
+    def test_hijack_diagnostics_count_samples_not_captures(self):
+        result = analyze(["GX_FOOT_HIJACK_EVAL 100 2 12 20 150 hidden",
+                          "GX_FOOT_HIJACK_EVAL 130 2 12 20 100 path",
+                          "GX_FOOT_HIJACK_CANCEL 130 2 12 20 no-eligible-target",
+                          "GX_FOOT_HIJACK_EXIT 130 2 12 20 1",
+                          "GX_FOOT_HIJACK_TRACK 131 2 12 20 100 200 30",
+                          "GX_FOOT_HIJACK_DIRECTION 132 2 12 20 100 200 450 600 90",
+                          "GX_FOOT_HIJACK_SITE 132 2 12 21 200 300"])
+        self.assertEqual(metric(result, "2", "foot_hijack_eval_hidden"), 1)
+        self.assertEqual(metric(result, "2", "foot_hijack_eval_path"), 1)
+        self.assertEqual(metric(result, "2", "foot_hijack_no_target_samples"), 1)
+        self.assertEqual(metric(result, "2", "foot_hijack_enter_exits"), 1)
+        self.assertEqual(metric(result, "2", "foot_hijack_track_orders"), 1)
+        self.assertEqual(metric(result, "2", "foot_hijack_direction_max_distance"), 600.0)
+        self.assertEqual(metric(result, "2", "foot_hijack_direction_max_age_seconds"), 15.0)
+        self.assertEqual(metric(result, "2", "foot_hijack_site_orders"), 1)
+
+    def test_captured_dozer_death_is_attributed_to_captor_not_death_owner(self):
+        result = analyze(["GX_FOOT_HIJACK_START 100 2 12 100 100",
+                          "GX_HIJACK_ACTUAL 160 2 12 20 Tank_ChinaVehicleDozer",
+                          "GX_DEATH 200 3 20 99 2 Tank_ChinaVehicleDozer"])
+        self.assertEqual(metric(result, "2", "foot_hijack_dozers"), 1)
+        self.assertEqual(metric(result, "2", "foot_hijack_dozers_destroyed_after_capture"), 1)
+        self.assertEqual(metric(result, "2", "foot_hijack_dozers_no_death_recorded"), 0)
+
+    def test_detector_route_evidence_does_not_count_as_a_capture(self):
+        result = analyze(["GX_FOOT_HIJACK_DETECTOR 100 2 12 19 200 215.1",
+                          "GX_FOOT_HIJACK_DETOUR 101 2 12 20 100 300 500.0",
+                          "GX_FOOT_HIJACK_RISK 102 2 12 20 74.1",
+                          "GX_FOOT_HIJACK_FRESH_SITE 103 2 12 21 100 200"])
+        self.assertEqual(metric(result, "2", "foot_hijack_detector_samples"), 1)
+        self.assertEqual(metric(result, "2", "foot_hijack_detour_orders"), 1)
+        self.assertEqual(metric(result, "2", "foot_hijack_risk_orders"), 1)
+        self.assertEqual(metric(result, "2", "foot_hijack_max_risk_distance"), 74.1)
+        self.assertEqual(metric(result, "2", "foot_hijack_fresh_site_orders"), 1)
+        self.assertEqual(metric(result, "2", "foot_hijack_dozers"), 0)
 
     def test_old_trace_unknown_and_current_zero(self):
         old = analyze(["GX_ECON 900 2 9000 5 10 old"])
