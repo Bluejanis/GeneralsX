@@ -2,6 +2,17 @@ Unofficial GeneralsX Zero Hour build based on GeneralsX 1.5.0.
 
 All players need this release, otherwise matches with AI players go out of sync.
 
+## New in 1.6.13
+
+- **New, experimental: AI without cheats.** The player list in skirmish, LAN and online lobbies offers "Maverick Army (no cheats)" and "Rush AI (no cheats)", chosen per AI player. Such an AI gets no bonus money from its skirmish scripts and may not build where units stand, like a human. In test games it had about a quarter of the army of a normal AI. The usual entries keep cheating as before.
+- Infantry with the capture upgrade takes oil derricks and other tech buildings instead of shooting them, and captures valuable enemy buildings (Command Centers, Supply Centers, War Factories and more) where its side is clearly stronger.
+- Builders: an AI that lost all its builders buys a new one first. With $8,000 or more it keeps two builders, from $20,000 three, and from $15,000 a second Barracks, so bonus money no longer sits in the bank. When all builders are busy and every factory is training, another builder comes.
+- Income: the AI watches how much money is left in its supply piles and, below $10,000, invests in lasting income first (oil derricks, Black Markets, hackers, Supply Drop Zones) while it keeps training units. Every army captures oil derricks with several soldiers at once. Chinese hackers fill the Internet Center first, the others spread out behind the base.
+- Power: the AI keeps a spare power plant whenever it can pay one; the USA buys Control Rods and China uses Overcharge while power is short.
+- GLA Hijackers follow moving Dozers, take the real range of stealth detectors into account and scout again before they strike: in 24 test games 16 Dozers were stolen instead of 3. A stolen Dozer drives home out of gun range and right away puts down a power plant there (with plenty of money also a Command Center); the AI's own workers finish them. Demolition Technicals no longer get caught in their own blast.
+- A Rush AI that sold its Command Center builds it again once it has bought a general's power that is fired from there.
+- Replays from 1.6.2 and later play back unchanged (checked with five recorded games). All players need this release for matches with AI players.
+
 ## New in 1.6.12
 
 - Air Force AI, tunnel strikes: the Stealth Fighter and two Raptors gather at a safe point first, then the Raptors follow the Bunker Buster about 1.3 and 2.4 seconds later, so their missiles land on the units leaving the tunnel. In 90 controlled strikes every tunnel group and all 420 ejected units were hit.
