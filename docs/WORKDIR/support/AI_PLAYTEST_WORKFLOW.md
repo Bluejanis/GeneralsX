@@ -162,3 +162,16 @@ python scripts/qa/run_ai_focused.py hijack-detector --exe $exe --asset-path $ass
 ```
 
 Fresh independent normal-match seed set: `10219 10295 10300 10304 10346 10388` on the four compact fixtures, 9000 frames. `GX_FOOT_HIJACK_DETECTOR/DETOUR/RISK/FRESH_SITE` report configured range, checked waypoint, estimated exposure, progress-based construction order; none is a capture. Use `run_ai_suite.py --refresh --out <suite> --focus raid` for older manifests from before capture/death linkage; compare_hijack_suites reports captured-then-destroyed and no-death-recorded separately and leaves legacy missing evidence unknown. Rule 234 default, normal result 16/24 vs 3/24, 13 paired gains, zero paired losses. See report 2026-12-22-hijacker-detector-recon.md.
+
+### Old and new AIs in one game (`--player-rules`)
+
+When every AI in a synthetic game follows the same rules, the outcome is zero-sum: one AI surviving longer means another died sooner, so per-seat survival or army value does not say whether a change made the AI stronger. For changes inside the AI player's own decisions (economy, building, income, capture choices), give half the seats the old rules and swap them in a second run with the same seed. Every seat then plays once old and once new against the same opponents.
+
+```powershell
+python scripts/qa/run_ai_suite.py $defcon --exe $exe --asset-path $assets --from-human --rules 237 --player-rules 2=236,4=236,6=236 --seeds 1 2 3 4242 7 11 --frames 60000 --focus economy --out logs/mixed-A
+python scripts/qa/run_ai_suite.py $defcon --exe $exe --asset-path $assets --from-human --rules 237 --player-rules 3=236,5=236,7=236 --seeds 1 2 3 4242 7 11 --frames 60000 --focus economy --out logs/mixed-B
+```
+
+- Player indices are those of the GX traces (P2-P7 in the Defcon 6 fixture); `--rules` is the game's rule number and the default for the other seats. The manifest records `player_rules`.
+- The runner sets `GX_QA_PLAYER_RULES` for the game. The engine reads it only while playing a replay back and applies it only during that player's `AIPlayer::update` (`Player::update` swaps the rule number in and out). Unit-level code outside the AI player (AIUpdate, collide modules, traces in `onUnitProduced`) still follows the game's rules, so this does not test such changes.
+- Never use it for recorded CRC runs; the runner refuses the combination.

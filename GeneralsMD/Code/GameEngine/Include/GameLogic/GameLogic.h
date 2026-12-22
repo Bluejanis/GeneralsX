@@ -243,6 +243,9 @@ public:
   Bool usesWingStrategy() const { return m_wingStrategy; }
   Bool usesTeamStrategy() const { return m_teamStrategy; }
   Bool followsAIRules(AIRules rules) const { return m_aiRules >= rules; }
+  // GeneralsX @feature ClaudeCode 22/12/2026 QA only: rules for one player's AI in a played-back replay, -1 for the game's.
+  Int qaPlayerRules(Int playerIndex) const { return playerIndex >= 0 && playerIndex < 16 ? m_qaPlayerRules[playerIndex] : -1; }
+  Int swapAIRules(Int rules) { const Int old = m_aiRules; m_aiRules = rules; return old; }
   UnsignedShort getNoRushMinutes() const { return m_noRushMinutes; }
   UnsignedInt getNoRushEndFrame() const;
   Bool isNoRushActive() const;
@@ -467,6 +470,7 @@ public:
   UnsignedShort m_noRushMinutes = 0;
   Bool m_teamStrategy = FALSE;
   Int m_aiRules = AI_RULES_RETAIL;
+  Int m_qaPlayerRules[16] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
   Bool m_wingRoutes = FALSE;
   Bool m_wingFormation = FALSE;
   Bool m_wingTactics = FALSE;

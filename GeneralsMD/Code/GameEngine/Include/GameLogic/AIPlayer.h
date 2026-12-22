@@ -497,8 +497,12 @@ protected:
 	Int rushWarFactoryLimit();
 	void queueRushStructure(KindOfType kind, Int goal);
 	Bool queueRushUnit(const char *unitSuffix);
-	void investInSecondaryIncome();
+	Bool investInSecondaryIncome();
 	void placeHackers();
+	Int suppliesLeft() const;
+	Bool rearSpot(Real behind, Real side, Coord3D *spot) const;
+	void addBusyBuilder();
+	void bringStolenDozersHome();
 	void buildSpecificBuildingNearPosition(const AsciiString &thingName, const Coord3D *location);
 	void rebuildInfluence();
 	void doTactics();

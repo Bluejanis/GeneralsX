@@ -494,15 +494,75 @@ void AIPlayer::placeHackers()
 	}
 }
 
+// GeneralsX @feature ClaudeCode 22/12/2026 Money still in the supply piles next to our supply centers.
+Int AIPlayer::suppliesLeft() const
+{
+	static const NameKeyType key_centerUpdate = NAMEKEY( "SupplyCenterDockUpdate" );
+	static const NameKeyType key_warehouseUpdate = NAMEKEY( "SupplyWarehouseDockUpdate" );
+	const Object *centers[16];
+	Int count = 0;
+	for( Object *obj = TheGameLogic->getFirstObject(); obj && count < 16; obj = obj->getNextObject() )
+		if( obj->getControllingPlayer() == m_player && !obj->isEffectivelyDead() && obj->isKindOf( KINDOF_CASH_GENERATOR ) &&
+		    obj->findUpdateModule( key_centerUpdate ) )
+			centers[count++] = obj;
+	Int boxes = 0;
+	for( Object *obj = TheGameLogic->getFirstObject(); obj && count; obj = obj->getNextObject() )
+	{
+		if( !obj->isKindOf( KINDOF_STRUCTURE ) || !obj->isKindOf( KINDOF_SUPPLY_SOURCE ) )
+			continue;
+		const SupplyWarehouseDockUpdate *warehouse = (const SupplyWarehouseDockUpdate *)obj->findUpdateModule( key_warehouseUpdate );
+		if( !warehouse || warehouse->getBoxesStored() <= 0 )
+			continue;
+		const Real radius = SUPPLY_CENTER_CLOSE_DIST + obj->getGeometryInfo().getBoundingCircleRadius();
+		for( Int i = 0; i < count; ++i )
+			if( sqr( centers[i]->getPosition()->x - obj->getPosition()->x ) + sqr( centers[i]->getPosition()->y - obj->getPosition()->y ) <=
+			    sqr( radius + centers[i]->getGeometryInfo().getBoundingCircleRadius() ) )
+			{
+				boxes += warehouse->getBoxesStored();
+				break;
+			}
+	}
+	return boxes * TheGlobalData->m_baseValuePerSupplyBox;
+}
+
+// Behind the base, on the side away from the nearest enemy base: 'behind' along that line, 'side' across it.
+Bool AIPlayer::rearSpot(Real behind, Real side, Coord3D *spot) const
+{
+	Coord2D away = { 0.0f, 0.0f };
+	Real nearest = 0.0f;
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		Player *player = ThePlayerList->getNthPlayer(i);
+		Coord3D start;
+		if (!player || !player->isPlayerActive() || m_player->getRelationship(player->getDefaultTeam()) != ENEMIES ||
+		    !maverickStartPositionLoc(player->getMpStartIndex(), &start) || !canRebuildBase(player))
+			continue;
+		const Real d = sqr(start.x - m_baseCenter.x) + sqr(start.y - m_baseCenter.y);
+		if (d > 1.0f && (nearest == 0.0f || d < nearest))
+		{
+			nearest = d;
+			away.x = (m_baseCenter.x - start.x) / WWMath::Sqrtf(d);
+			away.y = (m_baseCenter.y - start.y) / WWMath::Sqrtf(d);
+		}
+	}
+	if (nearest == 0.0f)
+		return FALSE;
+	spot->x = m_baseCenter.x + away.x * behind - away.y * side;
+	spot->y = m_baseCenter.y + away.y * behind + away.x * side;
+	spot->z = TheTerrainLogic->getGroundHeight(spot->x, spot->y);
+	return TRUE;
+}
+
 // GeneralsX @feature Codex 16/12/2026 Reinvest in a faction's renewable income as the match progresses.
-void AIPlayer::investInSecondaryIncome()
+// TRUE while the AI holds its money back for renewable income (from the steady economy rules on).
+Bool AIPlayer::investInSecondaryIncome()
 {
 	const UnsignedInt minute = TheGameLogic->getFrame() / (60u * LOGICFRAMES_PER_SECOND);
 	const Bool adaptive = TheGameLogic->usesTeamStrategy();
 	const UnsignedInt firstIncomeMinute = (adaptive ? TheGameLogic->getNoRushMinutes() != 0 : TheGameLogic->isNoRushActive()) ? 2u :
 		(adaptive && (openingStyle(m_player) == 1 || rushIsStalled(m_player)) ? 3u : 4u);
 	if (minute < firstIncomeMinute || !m_baseCenterSet || TheGameLogic->isInSinglePlayerGame())
-		return;
+		return FALSE;
 
 	// A production exit or an evacuation can leave a hacker idle.
 	// GeneralsX @feature ClaudeCode 21/12/2026 Janis: hackers hacked where they left the barracks, often at the
@@ -529,11 +589,60 @@ void AIPlayer::investInSecondaryIncome()
 	const UnsignedInt cash = m_player->getMoney()->countMoney();
 	const Int elapsed = static_cast<Int>(minute - firstIncomeMinute);
 	const Int surplus = cash >= 12000 ? 3 : (cash >= 6500 ? 1 : 0);
-	const Int target = adaptive ? min(14, 1 + elapsed / 2 + surplus + (TheGameLogic->isNoRushActive() ? elapsed / 3 : 0))
+	Int target = adaptive ? min(14, 1 + elapsed / 2 + surplus + (TheGameLogic->isNoRushActive() ? elapsed / 3 : 0))
 		: min(5, 1 + elapsed / 2);
 	// Once existing sources run dry, spend available funds on renewable income.
-	const UnsignedInt reserve = isOutOfSupplies() ? 0 : 500;
+	UnsignedInt reserve = isOutOfSupplies() ? 0 : 500;
+
+	// GeneralsX @feature ClaudeCode 22/12/2026 Janis: the main supplies run out, and the AIs of his Defcon 6 game were
+	// dry by mid-game: two of the three USA AIs never built a Supply Drop Zone because they never held its price
+	// at the moment of the check. While the supplies near our supply centers run low, renewable income comes
+	// first: one more of it, no reserve, and the money is held back for it instead of going into units.
+	const Bool steady = TheGameLogic->followsAIRules(AI_RULES_STEADY_ECONOMY) && isMaverickAI();
+	const Int left = steady ? suppliesLeft() : 0;
+	const Bool runningLow = steady && left < 10000;
+	if (runningLow)
+	{
+		target = min(14, target + (left == 0 ? 2 : 1));
+		reserve = 0;
+	}
+	const ThingTemplate *savingFor = nullptr;
+	const Int hackers = m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_MONEY_HACKER), KINDOFMASK_NONE);
 	Object *builder = nullptr;
+
+	// The Internet Center keeps eight hackers safe at the back of the base; it is built once four hack.
+	if (steady && hackers >= 4)
+	{
+		for (const ThingTemplate *t = TheThingFactory->firstTemplate(); t; t = t->friend_getNextTemplate())
+		{
+			if (!t->isKindOf(KINDOF_STRUCTURE) || !strstr(t->getName().str(), "InternetCenter") || !m_player->canBuild(t))
+				continue;
+			Int own = 0;
+			m_player->countObjectsByThingTemplate(1, &t, TRUE, &own, FALSE);
+			Bool planned = FALSE;
+			for (BuildListInfo *info = m_player->getBuildList(); info && !planned; info = info->getNext())
+				planned = info->getTemplateName() == t->getName() && info->isPriorityBuild() && info->isBuildable() &&
+				    info->getObjectID() == INVALID_ID;
+			if (own || planned)
+				break;
+			if (cash < UnsignedInt(t->calcCostToBuild(m_player)))
+			{
+				savingFor = t;
+				break;
+			}
+			builder = findDozer(&m_baseCenter);
+			Coord3D spot;
+			if (builder && TheBuildAssistant->canMakeUnit(builder, t) == CANMAKE_OK &&
+			    rearSpot(clamp(120.0f, 0.5f * m_baseRadius, 300.0f), 0.0f, &spot) && isLocationSafe(&spot, t))
+			{
+				buildSpecificBuildingNearPosition(t->getName(), &spot);
+				if (TheGlobalData->m_aiTrace)
+					printf("GX_INCOME_BUILD %u %d %s %u %d\n", TheGameLogic->getFrame(), m_player->getPlayerIndex(), t->getName().str(), cash, left);
+				return FALSE;
+			}
+			break;
+		}
+	}
 
 	for (const ThingTemplate *income = TheThingFactory->firstTemplate(); income; income = income->friend_getNextTemplate())
 	{
@@ -541,18 +650,22 @@ void AIPlayer::investInSecondaryIncome()
 		if ((!isHacker && !isIncomeStructure(income)) || !m_player->canBuild(income))
 			continue;
 
+		const Bool wanted = isHacker ? hackers < 2*target : incomeStructures < target;
 		if (cash < UnsignedInt(income->calcCostToBuild(m_player)) + reserve)
-			continue;
-
-		if (isHacker)
 		{
-			if (m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_MONEY_HACKER), KINDOFMASK_NONE) < 2*target &&
-				queueMaverickDefaultTeamUnit(income))
-				return;
+			if (wanted && (!savingFor || income->calcCostToBuild(m_player) < savingFor->calcCostToBuild(m_player)))
+				savingFor = income;
 			continue;
 		}
 
-		if (incomeStructures >= target)
+		if (isHacker)
+		{
+			if (wanted && queueMaverickDefaultTeamUnit(income))
+				return FALSE;
+			continue;
+		}
+
+		if (!wanted)
 			continue;
 		for (BuildListInfo *info = m_player->getBuildList(); info; info = info->getNext())
 		{
@@ -561,17 +674,29 @@ void AIPlayer::investInSecondaryIncome()
 				info->isBuildable() && info->getObjectID() == INVALID_ID &&
 				isLocationSafe(info->getLocation(), planned) &&
 				(!planned->isKindOf(KINDOF_CASH_GENERATOR) || !isCloserToEnemy(info->getLocation())))
-				return;
+				return FALSE;
 		}
 
 		if (!builder)
 			builder = findDozer(&m_baseCenter);
 		if (!builder)
-			return;
+			return FALSE;
 		if (TheBuildAssistant->canMakeUnit(builder, income) == CANMAKE_OK && isLocationSafe(&m_baseCenter, income))
 		{
 			buildSpecificBuildingNearPosition(income->getName(), &m_baseCenter);
-			return;
+			if (steady && TheGlobalData->m_aiTrace)
+				printf("GX_INCOME_BUILD %u %d %s %u %d\n", TheGameLogic->getFrame(), m_player->getPlayerIndex(), income->getName().str(), cash, left);
+			return FALSE;
 		}
 	}
+
+	// Hold the money back only while the supplies run low, nothing attacks the base, and the price can still be
+	// reached: with no supplies left at all, half of it in hand.
+	if (!runningLow || !savingFor ||
+	    (left == 0 && 2 * cash < UnsignedInt(savingFor->calcCostToBuild(m_player))) ||
+	    armedValueNear(m_baseCenter, max(300.0f, 1.5f * m_baseRadius), FALSE) > 0)
+		return FALSE;
+	if (TheGlobalData->m_aiTrace)
+		printf("GX_INCOME_SAVE %u %d %s %u %d\n", TheGameLogic->getFrame(), m_player->getPlayerIndex(), savingFor->getName().str(), cash, left);
+	return TRUE;
 }

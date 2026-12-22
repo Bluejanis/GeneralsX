@@ -113,5 +113,11 @@ enum AIRules
 	// GeneralsX @feature ClaudeCode 22/12/2026 From Janis's Defcon 6 game: a rich AI adds builders and production
 	// buildings instead of banking its bonus money behind one busy builder.
 	AI_RULES_RICH_PRODUCTION,
-	AI_RULES_CURRENT = AI_RULES_RICH_PRODUCTION
+	// GeneralsX @feature ClaudeCode 22/12/2026 Codex's Hijacker cohort: a stolen Dozer stood where it was taken and
+	// 7 of 16 died again. It now drives home at once, round the known guns.
+	AI_RULES_HIJACK_KEEP_DOZER,
+	// GeneralsX @feature ClaudeCode 22/12/2026 Janis: spare power before it runs short, a third builder when builders and
+	// factories are all busy and money is left, and renewable income in place before the supplies run out.
+	AI_RULES_STEADY_ECONOMY,
+	AI_RULES_CURRENT = AI_RULES_STEADY_ECONOMY
 };

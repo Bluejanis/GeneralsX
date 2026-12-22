@@ -25,6 +25,45 @@
 
 using namespace MaverickAI;
 
+// GeneralsX @feature ClaudeCode 22/12/2026 Janis: when the builders are all busy, the War Factories and Barracks are all
+// training and money is still left, another builder pays, up to three: the next building need not wait.
+void AIPlayer::addBusyBuilder()
+{
+	if (!TheGameLogic->followsAIRules(AI_RULES_STEADY_ECONOMY) || !isMaverickAI() || m_wingRole == WingPocket ||
+	    TheGameLogic->isInSinglePlayerGame() || TheGameLogic->isNoRushEconomyPhase() || dozerInQueue())
+		return;
+	Int builders = 0, busy = 0, factories = 0, training = 0;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (o->getControllingPlayer() != m_player || o->isEffectivelyDead())
+			continue;
+		if (o->isKindOf(KINDOF_DOZER) && o->getAI())
+		{
+			++builders;
+			DozerAIInterface *dozer = o->getAI()->getDozerAIInterface();
+			busy += !o->getAI()->isIdle() || (dozer && dozer->isAnyTaskPending());
+		}
+		else if ((o->isKindOf(KINDOF_FS_WARFACTORY) || o->isKindOf(KINDOF_FS_BARRACKS)) && !o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) &&
+		         o->getProductionUpdateInterface())
+		{
+			++factories;
+			training += o->getProductionUpdateInterface()->getProductionCount() > 0;
+		}
+	}
+	if (!builders || builders >= 3 || busy < builders || !factories || training < factories)
+		return;
+	const ThingTemplate *dozer = nullptr;
+	for (const ThingTemplate *t = TheThingFactory->firstTemplate(); t && !dozer; t = t->friend_getNextTemplate())
+		if (t->isKindOf(KINDOF_DOZER) && m_player->canBuild(t) && findFactory(t, true) != nullptr)
+			dozer = t;
+	const UnsignedInt cash = m_player->getMoney()->countMoney();
+	if (!dozer || cash < UnsignedInt(dozer->calcCostToBuild(m_player)) + 2000)
+		return;
+	queueDozer();
+	if (TheGlobalData->m_aiTrace)
+		printf("GX_BUSY_BUILDER %u %d %u %d %d\n", TheGameLogic->getFrame(), m_player->getPlayerIndex(), cash, builders, factories);
+}
+
 
 void AIPlayer::doAdaptiveEconomy()
 {
@@ -101,7 +140,13 @@ void AIPlayer::doAdaptiveEconomy()
 	if( isSavingForSupplyCenter() )
 		return;
 
-	investInSecondaryIncome();
+	if (investInSecondaryIncome())
+	{
+		if (adaptive)
+			m_strategy = "Saving for income";
+		return;
+	}
+	addBusyBuilder();
 	if (m_wingRole==WingPocket) return;
 	if (adaptive && (isMaverickAI() || preparingArmy()))
 	{

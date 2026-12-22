@@ -45,6 +45,11 @@ static Bool worthTaking(const Object *o, Player *player)
 	const BodyModuleInterface *body = o->getBodyModule();
 	if (body && body->getHealth() < 0.25f * body->getMaxHealth())
 		return FALSE;
+	// GeneralsX @feature ClaudeCode 22/12/2026 Janis: a power plant of our own speeds up GLA production (with no power
+	// at all the engine builds at its slowest), and helps anyone short of power, whatever it cost.
+	if (TheGameLogic->followsAIRules(AI_RULES_STEADY_ECONOMY) && o->isKindOf(KINDOF_FS_POWER) && !o->isKindOf(KINDOF_CASH_GENERATOR) &&
+	    (player->getEnergy()->getProduction() == 0 || !player->getEnergy()->hasSufficientPower()))
+		return TRUE;
 	return o->getTemplate()->calcCostToBuild(o->getControllingPlayer()) >= 1000;
 }
 

@@ -364,6 +364,38 @@ void AIPlayer::doForeignTech()
 	}
 }
 
+// GeneralsX @feature ClaudeCode 22/12/2026 Codex's 24 paired Hijacker games: 7 of 16 stolen Dozers were destroyed
+// again, all five on Tournament Desert against USA. A stolen Dozer stops where it was taken, usually in the enemy
+// base, and waited there until doForeignTech had money for a building. Now it leaves at once: out of reach of the
+// known guns first, then home round them. At home doForeignTech gives it work as before.
+void AIPlayer::bringStolenDozersHome()
+{
+	if (!TheGameLogic->followsAIRules(AI_RULES_HIJACK_KEEP_DOZER) || !m_baseCenterSet)
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if ((now + 7 * m_player->getPlayerIndex()) % (LOGICFRAMES_PER_SECOND / 2) != 0)
+		return;
+	for (Object *d = TheGameLogic->getFirstObject(); d; d = d->getNextObject())
+	{
+		AIUpdateInterface *ai = d->getAI();
+		if (d->getControllingPlayer() != m_player || d->isEffectivelyDead() || !d->isKindOf(KINDOF_DOZER) || !ai || d->isDisabled() ||
+		    !isForeign(d->getTemplate()) || !ai->isIdle() || ownGround(*d->getPosition()))
+			continue;
+		const Coord3D &at = *d->getPosition();
+		Coord3D out;
+		if ((m_influence.enemyAt(at.x, at.y) > 0.0f || armedValueNear(at, 400.0f, FALSE) > 0) && fallbackPoint(d, m_baseCenter, &out))
+		{
+			ai->aiMoveToPosition(&out, CMD_FROM_AI);
+			if (TheGlobalData->m_aiTrace)
+				printf("GX_STOLEN_DOZER_OUT %u %d %d %.0f %.0f\n", now, m_player->getPlayerIndex(), int(d->getID()), out.x, out.y);
+			continue;
+		}
+		routeMove(d, m_baseCenter);
+		if (TheGlobalData->m_aiTrace)
+			printf("GX_STOLEN_DOZER_HOME %u %d %d %.0f %.0f\n", now, m_player->getPlayerIndex(), int(d->getID()), at.x, at.y);
+	}
+}
+
 // GeneralsX @feature ClaudeCode 19/12/2026 Janis: GLA steals dozers with a Hijacker from the barracks, easier
 // than with Jarmen Kell. One at a time, once an enemy dozer is known; doHijack sends it.
 Bool AIPlayer::useWalkingHijack() const

@@ -669,7 +669,17 @@ void Player::addToPriorityBuildList(AsciiString templateName, Coord3D *pos, Real
 void Player::update()
 {
 	if (m_ai)
-		m_ai->update();
+	{
+		const Int qaRules = TheGameLogic->qaPlayerRules(getPlayerIndex());
+		if (qaRules >= 0)
+		{
+			const Int gameRules = TheGameLogic->swapAIRules(qaRules);
+			m_ai->update();
+			TheGameLogic->swapAIRules(gameRules);
+		}
+		else
+			m_ai->update();
+	}
 
 	// Allow the teams this player owns to update themselves.
 	for( PlayerTeamList::iterator it = m_playerTeamPrototypes.begin(); it != m_playerTeamPrototypes.end(); ++it )

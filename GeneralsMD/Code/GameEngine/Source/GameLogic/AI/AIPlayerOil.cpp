@@ -33,8 +33,9 @@ static Bool isOilDerrick(const Object *obj)
 
 Bool AIPlayer::playsOil() const
 {
+	// GeneralsX @feature ClaudeCode 22/12/2026 Janis: oil is income that outlasts the supply piles, for every army.
 	return TheGameLogic->followsAIRules(AI_RULES_MASS_STRIKES) && isMaverickAI() && m_wingRole != WingFlank &&
-	    m_player->getSide().startsWith("GLA");
+	    (m_player->getSide().startsWith("GLA") || TheGameLogic->followsAIRules(AI_RULES_STEADY_ECONOMY));
 }
 
 // Closer to our start than to any enemy start.

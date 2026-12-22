@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import struct
@@ -66,7 +67,12 @@ def verify_recorded(lines, returncode):
     return returncode == 0 and verified and not invalid
 
 
-def run_case(exe, assets, replay, output, damage, timeout, recorded):
+# Read by the game only when it plays a replay back; see GameLogic::startNewGame.
+PLAYER_RULES_ENV = "GX_QA_PLAYER_RULES"
+PLAYER_RULES = re.compile(r"\d+=\d+(,\d+=\d+)*")
+
+
+def run_case(exe, assets, replay, output, damage, timeout, recorded, env=None):
     log = Path(str(output) + ".log")
     err = Path(str(output) + ".err")
     command = [str(exe), "-headless", "-aiTrace"]
@@ -77,7 +83,7 @@ def run_case(exe, assets, replay, output, damage, timeout, recorded):
     try:
         with log.open("w", encoding="utf8") as stdout, err.open("w", encoding="utf8") as stderr:
             run = subprocess.run(command, cwd=exe.parent, stdout=stdout, stderr=stderr, timeout=timeout,
-                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False)
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False, env=env)
         # Completion uses only footer/CRC events and the last timestamp.
         def lines():
             for path in (log, err):
@@ -138,6 +144,8 @@ def main():
     p.add_argument("--trace-damage", action="store_true")
     p.add_argument("--focus", choices=FOCUS, default="overview")
     p.add_argument("--timeout", type=int, default=600)
+    p.add_argument("--player-rules", help="Mixed games: other rules for single AI players, e.g. 2=236,4=236 "
+                   "(player index as in the GX traces; the others follow --rules)")
     args = p.parse_args()
     if args.refresh:
         if args.fixtures or args.exe or args.asset_path or args.rules or args.seeds or args.frames or args.recorded or args.from_human:
@@ -168,6 +176,13 @@ def main():
         p.error("Seeds must be unsigned 32-bit integers")
     if not args.recorded and not args.rules:
         p.error("Synthetic cases require explicit --rules, baseline first")
+    player_rules = args.player_rules or os.environ.get(PLAYER_RULES_ENV)
+    if player_rules and (args.recorded or not PLAYER_RULES.fullmatch(player_rules)):
+        p.error("--player-rules needs synthetic cases and the form 2=236,4=236")
+    env = dict(os.environ)
+    env.pop(PLAYER_RULES_ENV, None)
+    if player_rules:
+        env[PLAYER_RULES_ENV] = player_rules
     if args.from_human and (args.frames is None or args.frames < 300):
         p.error("--from-human requires --frames >= 300")
     exe, assets, out = args.exe.resolve(), args.asset_path.resolve(), args.out.resolve()
@@ -180,7 +195,7 @@ def main():
                 "asset_big_files": {p.name: {"size": p.stat().st_size, "mtime_ns": p.stat().st_mtime_ns}
                                     for p in sorted(assets.glob("*.big"))},
                 "mode": "recorded CRC" if args.recorded else "synthetic (no recorded CRC expected)",
-                "damage": args.trace_damage, "cases": []}
+                "damage": args.trace_damage, "player_rules": player_rules, "cases": []}
     for n, fixture in enumerate(args.fixtures, 1):
         source = fixture.read_bytes()
         for seed in args.seeds or [None]:
@@ -190,7 +205,7 @@ def main():
                 target = out / (name + ".rep")
                 target.write_bytes(source if args.recorded else synthetic(source, rules, args.frames, args.from_human, seed))
                 print(f"Running {name}", flush=True)
-                item = run_case(exe, assets, target, out / name, args.trace_damage, args.timeout, args.recorded)
+                item = run_case(exe, assets, target, out / name, args.trace_damage, args.timeout, args.recorded, env)
                 item.update(fixture=case, rules=rules, seed=seed, source_sha256=sha256(fixture),
                             requested_frame=None if args.recorded else expected_frame(target.read_bytes()))
                 manifest["cases"].append(item)

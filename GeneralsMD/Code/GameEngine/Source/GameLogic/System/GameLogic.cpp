@@ -1641,6 +1641,23 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 
 	m_aiRules = TheGameInfo && !isInSinglePlayerGame() && !isChallengeCampaign ?
 		(TheRecorder ? TheRecorder->getAIRules() : AI_RULES_CURRENT) : AI_RULES_RETAIL;
+	// GeneralsX @feature ClaudeCode 22/12/2026 QA only: GX_QA_PLAYER_RULES="5=236,6=236" lets single AIs of a replay
+	// played back headless follow other rules, so old and new AIs meet in one game. Never read in a live game.
+	for (Int i = 0; i < 16; ++i)
+		m_qaPlayerRules[i] = -1;
+	if (TheRecorder && TheRecorder->isPlaybackMode())
+		if (const char *spec = getenv("GX_QA_PLAYER_RULES"))
+			for (const char *at = spec; *at; )
+			{
+				Int player = -1, rules = -1, used = 0;
+				if (sscanf(at, "%d=%d%n", &player, &rules, &used) != 2)
+					break;
+				if (player >= 0 && player < 16 && rules >= AI_RULES_TEAM_STRATEGY && rules <= AI_RULES_CURRENT)
+					m_qaPlayerRules[player] = rules;
+				at += used;
+				if (*at == ',')
+					++at;
+			}
 	m_teamStrategy = followsAIRules(AI_RULES_TEAM_STRATEGY);
 	m_wingRoutes = m_wingFormation = m_wingTactics = m_wingCoordination = m_wingSupport = m_wingStrategy = FALSE;
 	if (followsAIRules(AI_RULES_WING_STRATEGY))

@@ -161,6 +161,10 @@ void AISkirmishPlayer::processBaseBuilding()
 		Int pendingProduction = 0, pendingConsumption = 0, reserve = 0, powerCount = 0;
 		if (forecastPower)
 		{
+			// GeneralsX @feature ClaudeCode 22/12/2026 Janis: short power slows production and switches off defenses and
+			// superweapons. In his Defcon 6 games the AIs ran short only later on, poorer than the $5000 that the spare
+			// plant waited for; from the steady economy rules on it is kept whenever a plant can be paid.
+			const Bool steady = TheGameLogic->followsAIRules(AI_RULES_STEADY_ECONOMY);
 			for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 			{
 				if (o->getControllingPlayer() != m_player || o->isEffectivelyDead() || !o->isKindOf(KINDOF_STRUCTURE))
@@ -169,7 +173,9 @@ void AISkirmishPlayer::processBaseBuilding()
 				if (energy > 0)
 				{
 					++powerCount;
-					if (m_player->getMoney()->countMoney() >= 5000 && m_player->getEnergy()->getConsumption() >= 10)
+					const UnsignedInt spareFrom = steady && !o->isKindOf(KINDOF_CASH_GENERATOR) ?
+					    UnsignedInt(o->getTemplate()->calcCostToBuild(m_player)) + 500 : 5000;
+					if (m_player->getMoney()->countMoney() >= spareFrom && m_player->getEnergy()->getConsumption() >= 10)
 						reserve = max(reserve, energy + o->getTemplate()->getEnergyBonus());
 				}
 				if (o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))

@@ -1248,6 +1248,9 @@ void AIPlayer::onUnitProduced( Object *factory, Object *unit )
 	if (factory == nullptr) {
 		return;
 	}
+	if (TheGlobalData->m_aiTrace && unit->isKindOf(KINDOF_DOZER) && TheGameLogic->followsAIRules(AI_RULES_STEADY_ECONOMY))
+		printf("GX_DOZER_READY %u %d %d %s\n", TheGameLogic->getFrame(), m_player->getPlayerIndex(), int(unit->getID()),
+		       factory->getTemplate()->getName().str());
 
 	for (DLINK_ITERATOR<TeamInQueue> iter = iterate_TeamBuildQueue(); !iter.done(); iter.advance())
 	{
@@ -3613,6 +3616,12 @@ void AIPlayer::update()
 		const UnsignedInt now = TheGameLogic->getFrame();
 		const Int me = m_player->getPlayerIndex();
 		printf("GX_POWER %u %d %d %d %d %d %d %d\n", now, me, pendingPower, pendingDemand, plants, superweapons, disabledSuper, oils);
+		if (TheGameLogic->followsAIRules(AI_RULES_STEADY_ECONOMY))
+			printf("GX_INCOME %u %d %d %d %d %d\n", now, me, suppliesLeft(),
+			       m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_MONEY_HACKER), KINDOFMASK_NONE),
+			       m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_BLACK_MARKET), KINDOFMASK_NONE) +
+			           m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_SUPPLY_DROPZONE), KINDOFMASK_NONE),
+			       m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_DOZER), KINDOFMASK_NONE));
 		printf("GX_FORCE %u %d %d %d %.0f %.1f %.1f\n", now, me, ground, groundValue, healthyValue,
 		       ground ? x / ground : 0.0f, ground ? y / ground : 0.0f);
 		printf("GX_AIR_STATE %u %d %d %d %d %d %d\n", now, me, raptors, armed, full, airborne, ammo);
@@ -3718,8 +3727,10 @@ void AIPlayer::update()
 		if (playsOil())
 		{
 			captureOil();
-			digOilTunnels();
+			if (m_player->getSide().startsWith("GLA"))
+				digOilTunnels();
 		}
+		bringStolenDozersHome();
 		doHijack();
 		doUnitAbilities();
 		doLotusMissions();
