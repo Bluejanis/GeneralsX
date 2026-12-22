@@ -2,9 +2,7 @@ Unofficial GeneralsX Zero Hour build based on GeneralsX 1.5.0.
 
 All players need this release, otherwise matches with AI players go out of sync.
 
-## New in 1.6.13
-
-1.6.12 was only a local test build; this release contains it and everything after it.
+## New in 1.6.12
 
 - Air Force AI, tunnel strikes: the Stealth Fighter and two Raptors gather at a safe point first, then the Raptors follow the Bunker Buster about 1.3 and 2.4 seconds later, so their missiles land on the units leaving the tunnel. In 90 controlled strikes every tunnel group and all 420 ejected units were hit.
 - Air Force AI: Raptors go for repairs at 30 % health instead of 87 %, so more of them are ready; partly armed jets only take targets they can finish; no more chasing planes across the map; an enemy Sneak Attack exit near the home airfields gets top priority; strikes avoid overlapping anti-air; spare Chinooks shield airfields and defences with their lasers.
