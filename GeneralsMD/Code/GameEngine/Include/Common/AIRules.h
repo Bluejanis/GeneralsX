@@ -110,6 +110,8 @@ enum AIRules
 	AI_RULES_HIJACK_DETECTOR_ROUTE,
 	// Prioritize recently progressing construction and scout fresh ground.
 	AI_RULES_HIJACK_FRESH_RECON,
-	// Detector-aware pursuit and fresh reconnaissance improve actual Dozer captures.
-	AI_RULES_CURRENT = AI_RULES_HIJACK_FRESH_RECON
+	// GeneralsX @feature ClaudeCode 22/12/2026 From Janis's Defcon 6 game: a rich AI adds builders and production
+	// buildings instead of banking its bonus money behind one busy builder.
+	AI_RULES_RICH_PRODUCTION,
+	AI_RULES_CURRENT = AI_RULES_RICH_PRODUCTION
 };

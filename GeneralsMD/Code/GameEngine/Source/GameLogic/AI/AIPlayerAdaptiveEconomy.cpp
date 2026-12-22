@@ -77,6 +77,25 @@ void AIPlayer::doAdaptiveEconomy()
 		}
 	}
 
+	// GeneralsX @feature ClaudeCode 22/12/2026 Janis's Defcon 6 game: China held $25-40k for minutes after the
+	// skirmish bonus money, with one builder that was always busy with defenses and supply centers. The extra
+	// War Factories below never found a free builder and only one Barracks trained, so the money stayed idle
+	// while the base lost its units. Money now buys builders first, then a second Barracks.
+	if (TheGameLogic->followsAIRules(AI_RULES_RICH_PRODUCTION) && adaptive && isMaverickAI() && m_wingRole != WingPocket &&
+	    !TheGameLogic->isInSinglePlayerGame() && !TheGameLogic->isNoRushEconomyPhase() && cashOnHand >= 8000)
+	{
+		const Int builders = m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_DOZER), KINDOFMASK_NONE);
+		const Int wanted = cashOnHand >= 20000 ? 3 : 2;
+		if (builders > 0 && builders < wanted && !dozerInQueue())
+		{
+			queueDozer();
+			if (TheGlobalData->m_aiTrace)
+				printf("GX_RICH_BUILDER %u %d %u %d\n", TheGameLogic->getFrame(), m_player->getPlayerIndex(), cashOnHand, builders);
+		}
+		if (cashOnHand >= 15000)
+			queueRushStructure(KINDOF_FS_BARRACKS, 2);
+	}
+
 	if( !TheGameLogic->isInSinglePlayerGame() && !isSavingForSupplyCenter() && isOutOfSupplies() )
 		queueNextSupplyCenter();
 	if( isSavingForSupplyCenter() )
