@@ -201,6 +201,8 @@ public:
 	Bool raptorWing() const { return m_wingRole == WingRaptors; }
 	Bool isRushAI() const { return m_isRushAI; }
 	void setRushAI(Bool isRush) { m_isRushAI = isRush; }
+	void noteBunkerBusterImpact(ObjectID target, ObjectID launcher);
+	void followBunkerBusterSurvivors(ObjectID target, ObjectID launcher, const ObjectID *survivors, Int count);
 	Bool isMaverickAI() const { return m_isMaverickAI; }
 	void setMaverickAI(Bool isMaverick) { m_isMaverickAI = isMaverick; }
 	void buildBySupplies(Int minimumCash, const AsciiString &thingName, Bool ownBaseOnly = FALSE ); ///< Builds a building by supplies.
@@ -228,6 +230,7 @@ public:
 	Bool enoughWingAA(const ThingTemplate *unit) const;
 	Bool preferGattling(const ThingTemplate *unit) const;
 	Bool wingGuardAssigned(ObjectID id) const;
+	Bool holdsDemoRaidFire(ObjectID id) const;
 	Bool hasRadarVanOrOrder(const ThingTemplate *unit) const;
 	Bool wingDefenseSite(const Coord3D &pos) const;
 	Bool isLocationSafe( const Coord3D *pos, const ThingTemplate *tthing);
@@ -277,7 +280,7 @@ protected:
 	Object *findFactory(const ThingTemplate *thing, Bool busyOK); ///< Find a factory to build a unit.  If force is true, may return a busy factory.
 	Object *findMaverickUnitFactory(const ThingTemplate *thing);
 	const ThingTemplate *cheapestCapturerTemplate();
-	Bool queueMaverickDefaultTeamUnit(const ThingTemplate *tmpl, Bool isScout = TRUE);
+	Bool queueMaverickDefaultTeamUnit(const ThingTemplate *tmpl, Bool isScout = TRUE, Int count = 1, Bool extendRaidBatch = FALSE);
 	void queueUnits();						///< Check the team build list, & queue up units at any idle factories.
 	void checkForSupplyCenter( BuildListInfo *info, Object *bldg);
  	void queueSupplyTruck();
@@ -328,8 +331,15 @@ protected:
 	void stalkPrize(Object *kell);
 	static Bool movesUnseen(const Object *unit);
 	void doBattlePlans();
-	void doBattleBuses();
+	void doBattleBuses(Bool focused = FALSE);
+	Bool runFocusedScenario();
 	void doTechnicalRaids();
+	Bool useWalkingHijack() const;
+	Bool doOpeningHijack(Object *thief);
+	Bool safeSneakPath(const Object *unit, const Coord3D &from, const Coord3D &to) const;
+	void doTechnicalSafety();
+	Bool reservedTechnicalSafety(ObjectID id) const;
+	Bool reservedDemoRaidUnit(ObjectID id) const;
 	void doSalvage();
 	Object *demolitionTarget(const Coord3D &from) const;
 public:
@@ -356,7 +366,7 @@ protected:
 	Coord3D m_sneakFront{};
 	UnsignedInt m_sneakWave = 0;
 	UnsignedInt m_tunnelUseSeen = 0;
-	Bool findMassStrikeTarget(Coord3D *retPos, Real weaponRadius);
+	Bool findMassStrikeTarget(Coord3D *retPos, Real weaponRadius, const SpecialPowerTemplate *power);
 	ObjectID m_sneakExit = INVALID_ID;
 	UnsignedInt m_sneakOrders = 0;
 	UnsignedInt m_sneakLoadStart = 0;
@@ -365,7 +375,15 @@ protected:
 	void assignWing();
 	void assignRaptorWing();
 	void wingSorties();
+	Bool wingEmergency();
+	void wingChinookScreen();
+	void wingTargetSortie(Object **flight, Int ready, Object *bomber, Int fighters, Object **aa, Int guns,
+	                      const ObjectID *groundTargets, Int engaged, const ObjectID *missions, Int missionCount,
+	                      Bool watching);
 	void followTunnelStrike();
+	Bool followStagedTunnelStrike();
+	Coord3D wingRallyPoint() const;
+	Coord3D chooseWingRally(const Coord3D &target, Object **aa, Int guns, Bool routes) const;
 	Coord3D wingEntrance() const;
 	Real wingNearestEnemy() const;
 	void rememberGun(const Object *gun, UnsignedInt now);
@@ -390,6 +408,46 @@ protected:
 	UnsignedInt m_wingNext = 0;
 	ObjectID m_wingTunnel = INVALID_ID;
 	UnsignedInt m_wingImpact = 0;
+	Coord3D m_wingRally{};
+	UnsignedInt m_wingRallyUntil = 0;
+	Coord3D m_busterStage{};
+	UnsignedInt m_busterLaunch = 0;
+	ObjectID m_busterReserveJet = INVALID_ID;
+	ObjectID m_busterReserveTarget = INVALID_ID;
+	ObjectID m_busterReserveLead = INVALID_ID;
+	UnsignedInt m_busterReserveUntil = 0;
+	// The actual demolition delivery has exclusive control until the car
+	// clears the blast area and the crew receives its objective.
+	ObjectID m_demoRaidRide = INVALID_ID;
+	ObjectID m_demoRaidTarget = INVALID_ID;
+	ObjectID m_demoRaidCrew[5] = { INVALID_ID, INVALID_ID, INVALID_ID, INVALID_ID, INVALID_ID };
+	Coord3D m_demoRaidDrop{};
+	Coord3D m_demoRaidExit{};
+	UnsignedInt m_demoRaidStart = 0;
+	Bool m_demoRaidReleased = FALSE;
+	// Detect a boarding stall by actual occupancy, not repeated enter orders.
+	ObjectID m_raidMusterRide = INVALID_ID;
+	Int m_raidMusterAboard = 0;
+	UnsignedInt m_raidMusterProgress = 0;
+	UnsignedInt m_raidMusterMovingUntil = 0;
+	ObjectID m_raidAbortRide = INVALID_ID;
+	UnsignedInt m_raidAbortUntil = 0;
+	ObjectID m_earlyFootHijacker = INVALID_ID;
+	UnsignedInt m_earlyFootOrderFrame = 0;
+	UnsignedInt m_earlyFootProgressFrame = 0;
+	Coord3D m_earlyFootGoal{};
+	Coord3D m_earlyFootProgressPos{};
+	ObjectID m_compactRaidRide = INVALID_ID;
+	// Expansion ambush and a second demolition delivery are serialized.
+	ObjectID m_earlyFootAmbushSupply = INVALID_ID;
+	UnsignedInt m_earlyFootAmbushUntil = 0;
+	Coord3D m_earlyFootAmbushPoint{};
+	ObjectID m_demoContinueRide = INVALID_ID;
+	ObjectID m_demoPreviousTarget = INVALID_ID;
+	ObjectID m_demoPreviousCrew[5] = { INVALID_ID, INVALID_ID, INVALID_ID, INVALID_ID, INVALID_ID };
+	UnsignedInt m_demoPreviousUntil = 0;
+	ObjectID m_techSafetyID[8] = { INVALID_ID, INVALID_ID, INVALID_ID, INVALID_ID, INVALID_ID, INVALID_ID, INVALID_ID, INVALID_ID };
+	UnsignedInt m_techSafetyUntil[8] = {};
 	struct RaptorPair
 	{
 		ObjectID jet[2];
@@ -420,6 +478,9 @@ protected:
 	};
 	enum { hiddenGunSlots = 6 };
 	HiddenGun m_hiddenGuns[hiddenGunSlots] = {};
+	Coord3D m_massStrikePos = {};
+	UnsignedInt m_massStrikeFrame = 0;
+	Real m_massStrikeRadius = 0;
 	Bool rushHasKnownOpponent(const char *faction);
 	Int rushWarFactoryLimit();
 	void queueRushStructure(KindOfType kind, Int goal);

@@ -33,6 +33,8 @@
 #include "GameLogic/Module/SalvageCrateCollide.h"
 
 #include "Common/AudioEventRTS.h"
+#include "Common/GlobalData.h"
+#include "GameLogic/GameLogic.h"
 #include "Common/MiscAudio.h"
 #include "Common/KindOf.h"
 #include "Common/RandomValue.h"
@@ -74,6 +76,7 @@ Bool SalvageCrateCollide::isValidToExecute( const Object *other ) const
 //-------------------------------------------------------------------------------------------------
 Bool SalvageCrateCollide::executeCrateBehavior( Object *other )
 {
+	const Int before=other->testWeaponSetFlag(WEAPONSET_CRATEUPGRADE_TWO)?2:other->testWeaponSetFlag(WEAPONSET_CRATEUPGRADE_ONE)?1:0;
 	if( eligibleForArmorSet(other) )// No percent chance on this one, if you can get it, you get it.
 	{
 		doArmorSet(other);
@@ -115,6 +118,12 @@ Bool SalvageCrateCollide::executeCrateBehavior( Object *other )
 	}
 
 	other->getControllingPlayer()->getAcademyStats()->recordSalvageCollected();
+	if (TheGlobalData->m_aiTrace && TheGameLogic->followsAIRules(AI_RULES_SPLIT_DEMO_RAID))
+	{
+		const Int after=other->testWeaponSetFlag(WEAPONSET_CRATEUPGRADE_TWO)?2:other->testWeaponSetFlag(WEAPONSET_CRATEUPGRADE_ONE)?1:0;
+		printf("GX_SALVAGE_ACTUAL %u %d %d %d %d %d\n",TheGameLogic->getFrame(),
+		    other->getControllingPlayer()->getPlayerIndex(),int(other->getID()),int(getObject()->getID()),before,after);
+	}
 
 	return TRUE;
 }

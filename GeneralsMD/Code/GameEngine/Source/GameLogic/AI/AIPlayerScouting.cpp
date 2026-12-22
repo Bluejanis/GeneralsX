@@ -82,8 +82,14 @@ Object *AIPlayer::findMaverickUnitFactory( const ThingTemplate *thing )
 	return busyFactory;
 }
 
-Bool AIPlayer::queueMaverickDefaultTeamUnit( const ThingTemplate *tmpl, Bool isScout )
+Bool AIPlayer::queueMaverickDefaultTeamUnit( const ThingTemplate *tmpl, Bool isScout, Int count, Bool extendRaidBatch )
 {
+	if (TheGameLogic->followsAIRules(AI_RULES_RAID_PROFILE) &&
+	    !TheGameLogic->followsAIRules(AI_RULES_VALIDATED_RAID_PROFILE) &&
+	    TheGameLogic->getFrame()<65u*LOGICFRAMES_PER_SECOND && m_earlyFootOrderFrame==0 &&
+	    m_earlyFootHijacker==INVALID_ID && useWalkingHijack() && tmpl &&
+	    tmpl->isKindOf(KINDOF_INFANTRY) && !tmpl->isKindOf(KINDOF_DOZER) &&
+	    !strstr(tmpl->getName().str(),"InfantryHijacker")) return FALSE;
 	if (enoughWingAA(tmpl))
 		return queueRushUnit(m_player->getSide().startsWith("GLA") ? "TankScorpion" : "TankBattleMaster");
 	if (preferGattling(tmpl))
@@ -93,17 +99,49 @@ Bool AIPlayer::queueMaverickDefaultTeamUnit( const ThingTemplate *tmpl, Bool isS
 	if (unwantedUnit(tmpl))
 		return FALSE;
 	Object *factory = findMaverickUnitFactory( tmpl );
+	if (!factory && extendRaidBatch && count>0)
+	{
+		// Extend a matching default-team work order instead of competing
+		// with it, so a second affordable crew member can immediately
+		// enter the same production queue after capacity becomes free.
+		for (DLINK_ITERATOR<TeamInQueue> it=iterate_TeamBuildQueue();!it.done();it.advance())
+		{
+			TeamInQueue *team=it.cur();
+			if (!team || !team->m_priorityBuild || team->m_team!=m_player->getDefaultTeam()) continue;
+			for (WorkOrder *order=team->m_workOrders;order;order=order->m_next)
+			{
+				if (order->m_isScout || !order->m_thing || order->m_numCompleted>=order->m_numRequired ||
+				    !tmpl->isEquivalentTo(order->m_thing)) continue;
+				Object *f=TheGameLogic->findObjectByID(order->m_factoryID);
+				ProductionUpdateInterface *p=f && f->getControllingPlayer()==m_player && !f->isEffectivelyDead() ? f->getProductionUpdateInterface():nullptr;
+				if (!p) continue;
+				Int accepted=0;
+				while (accepted<count && p->queueCreateUnit(tmpl,p->requestUniqueUnitID())) ++accepted;
+				if (accepted)
+				{
+					order->m_numRequired+=accepted;
+					if (TheGlobalData->m_aiTrace)
+						printf("GX_RAID_BATCH_EXTEND %u %d %d %s %d\n",TheGameLogic->getFrame(),m_player->getPlayerIndex(),int(f->getID()),tmpl->getName().str(),accepted);
+					return TRUE;
+				}
+			}
+		}
+	}
 	if( factory == nullptr )
 		return FALSE;
 
 	ProductionUpdateInterface *pu = factory->getProductionUpdateInterface();
-	if( pu == nullptr || !pu->queueCreateUnit( tmpl, pu->requestUniqueUnitID() ) )
-		return FALSE;
+	if (!pu) return FALSE;
+	// A batch shares one work order, preventing identical completions from
+	// stealing another team's units. Count only actually accepted orders.
+	Int accepted = 0;
+	while (accepted < count && pu->queueCreateUnit(tmpl, pu->requestUniqueUnitID())) ++accepted;
+	if (!accepted) return FALSE;
 
 	WorkOrder *order = newInstance(WorkOrder);
 	order->m_thing = tmpl;
 	order->m_factoryID = factory->getID();
-	order->m_numRequired = 1;
+	order->m_numRequired = accepted;
 	order->m_required = true;
 	order->m_isResourceGatherer = FALSE;
 	order->m_isScout = isScout;
@@ -199,10 +237,38 @@ Object *AIPlayer::findScout()
 			continue;
 		if( obj->isKindOf( KINDOF_DOZER ) || obj->isKindOf( KINDOF_HARVESTER ) || obj->isKindOf( KINDOF_AIRCRAFT ) )
 			continue;
-		if (TheGameLogic->usesWingCoordination() && obj->getID() == m_capturerID)
+		if ((TheGameLogic->usesWingCoordination() || TheGameLogic->followsAIRules(AI_RULES_SMART_SORTIES)) && obj->getID() == m_capturerID)
 			continue;
+		if (TheGameLogic->followsAIRules(AI_RULES_SMART_SORTIES))
+		{
+			if (isOilCapturer(obj->getID()) || activeCaptureTarget(obj) != INVALID_ID) continue;
+			const Object *capturer = TheGameLogic->findObjectByID(m_capturerID);
+			if (capturer && obj->findSpecialPowerModuleInterface(SPECIAL_INFANTRY_CAPTURE_BUILDING) &&
+			    TheGameLogic->getFrame() < 180u * LOGICFRAMES_PER_SECOND &&
+			    wingDist(*capturer->getPosition(), *obj->getPosition()) < sqr(450.0f))
+				continue;
+		}
 		if( obj->getAI() == nullptr || isRadarVan(obj->getTemplate()) )
 			continue;
+		// GeneralsX @bugfix Codex 21/12/2026 Do not conscript a dedicated
+		// early raid's transport or crew as a scout while it is mustering.
+		if (TheGameLogic->followsAIRules(AI_RULES_RAID_WITHDRAWAL))
+		{
+			if (obj->isContained() || obj->getAI()->getEnterTarget()) continue;
+			if (reservedDemoRaidUnit(obj->getID()) || reservedTechnicalSafety(obj->getID())) continue;
+			if (m_player->getSide().startsWith("GLA") &&
+			    TheGameLogic->getFrame()<180u*LOGICFRAMES_PER_SECOND)
+			{
+				const Opening opening=gameOpening();
+				const char *name=obj->getTemplate()->getName().str();
+				if (opening!=OPENING_NORMAL &&
+				    (strstr(name,"VehicleTechnical") ||
+				     (opening==OPENING_DEMOLITION_RUSH && strstr(name,"InfantryTerrorist")) ||
+				     ((opening==OPENING_ROCKET_RUSH || opening==OPENING_HIJACK_RUSH) && strstr(name,"InfantryTunnelDefender")) ||
+				     (opening==OPENING_HIJACK_RUSH && strstr(name,"InfantryHijacker"))))
+					continue;
+			}
+		}
 
 		Bool alreadyScouting = FALSE;
 		for( Int slot = 0; slot < MAX_AI_SCOUTS; ++slot )
@@ -514,7 +580,9 @@ void AIPlayer::doScouting()
 	for( Int slot = 0; slot < MAX_AI_SCOUTS; ++slot )
 	{
 		Object *scout = TheGameLogic->findObjectByID( m_scoutID[ slot ] );
-		if (TheGameLogic->usesWingCoordination() && scout && scout->getID() == m_capturerID)
+		if (scout && ((TheGameLogic->usesWingCoordination() && scout->getID() == m_capturerID) ||
+		    (TheGameLogic->followsAIRules(AI_RULES_SMART_SORTIES) &&
+		     (scout->getID() == m_capturerID || isOilCapturer(scout->getID()) || activeCaptureTarget(scout) != INVALID_ID))))
 			scout = nullptr;
 		if( scout && (scout->isEffectivelyDead() || scout->getControllingPlayer() != m_player || isRadarVan(scout->getTemplate())) )
 			scout = nullptr;

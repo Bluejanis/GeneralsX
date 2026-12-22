@@ -167,6 +167,9 @@ Bool ConvertToHijackedVehicleCrateCollide::executeCrateBehavior( Object *other )
 	if( TheGlobalData->m_aiTrace && TheGameLogic->followsAIRules( AI_RULES_HIJACK_DOZERS ) )
 		printf( "GX_HIJACKED %u %d %d %s from %d\n", TheGameLogic->getFrame(), obj->getControllingPlayer()->getPlayerIndex(),
 			int(other->getID()), other->getTemplate()->getName().str(), other->getControllingPlayer() ? other->getControllingPlayer()->getPlayerIndex() : -1 );
+	if (TheGlobalData->m_aiTrace)
+		printf("GX_HIJACK_ACTUAL %u %d %d %d %s\n",TheGameLogic->getFrame(),
+			obj->getControllingPlayer()->getPlayerIndex(),int(obj->getID()),int(other->getID()),other->getTemplate()->getName().str());
 	other->setTeam( obj->getControllingPlayer()->getDefaultTeam() );
 	other->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_HIJACKED ) );// I claim this car in the name of the GLA
 

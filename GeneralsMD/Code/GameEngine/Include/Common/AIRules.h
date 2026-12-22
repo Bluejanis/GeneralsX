@@ -34,5 +34,61 @@ enum AIRules
 	AI_RULES_SALVAGE_CRATES,
 	AI_RULES_FIELD_FIXES,
 	AI_RULES_RAPTOR_STRIKES,
-	AI_RULES_CURRENT = AI_RULES_RAPTOR_STRIKES
+	AI_RULES_SMART_SORTIES,
+	// GeneralsX @feature Codex 20/12/2026 Experimental AI-vs-AI side-route comparison only.
+	AI_RULES_TEST_RAID_FLANKS,
+	// Forward staging and parallel bus crews; flanking remains explicitly opt-in.
+	AI_RULES_FORWARD_STAGING,
+	AI_RULES_TEST_FORWARD_FLANKS,
+	// Shorter Buster release, crew assembly and conservative raid routing.
+	AI_RULES_REFINED_STAGING,
+	AI_RULES_TEST_SAFE_FLANKS,
+	AI_RULES_BUSTER_RECOVERY,
+	AI_RULES_TEST_RECOVERY_FLANKS,
+	AI_RULES_BUSTER_RESERVE,
+	AI_RULES_TEST_RESERVE_FLANKS,
+	// The reserve did not improve populated-tunnel hit rate in the first
+	// trial. Keep it and the flank route opt-in until better evidence.
+	AI_RULES_FAST_RAID_CREWS,
+	AI_RULES_TEST_TRAVERSABLE_FLANKS,
+	// Alternative economic targets and safe reconnaissance approaches.
+	AI_RULES_RAID_RECON,
+	AI_RULES_TEST_RECON_FLANKS,
+	// Default safe flank and post-dismount blast clearance; direct approach comparison.
+	AI_RULES_RAID_WITHDRAWAL,
+	AI_RULES_TEST_DIRECT_RECON,
+	// Coordinated dismount and reserved evacuation (next preview).
+	AI_RULES_RAID_HANDOFF,
+	// Smaller hijack crew and clearing stalled boarding positions.
+	AI_RULES_RAID_MUSTER,
+	// Preserve the verified demolition/rocket behavior; keep hijack aborts under raid control.
+	AI_RULES_HIJACK_RETREAT,
+	// Opening payload and compact-map reconnaissance experiments.
+	AI_RULES_RAID_ACCELERATION,
+	// Compare a stealth infantry opening against the Technical-based opening.
+	AI_RULES_WALK_HIJACK,
+	// Prevent isolated, empty light transports from driving into known defenses.
+	AI_RULES_FIELD_RAID_SAFETY,
+	// Prioritize the first foot Hijacker and track its own actual movement.
+	AI_RULES_WALK_HIJACK_PRIORITY,
+	// Transport-only comparison with the same field vehicle safety.
+	AI_RULES_TEST_TRANSPORT_SAFETY,
+	// Prefer walking for closer starts, retain a full supported raid on
+	// longer routes, and preserve exact compact raid / defense retreat orders.
+	AI_RULES_RAID_PROFILE,
+	// Keep the successful walking and full-crew policies; reject
+	// acceleration experiments that reduced actual objective completion.
+	AI_RULES_VALIDATED_RAID_PROFILE,
+	// Reserve Hijackers for worthwhile mobile vehicles; compare expansion ambushes and local recovery.
+	AI_RULES_HIJACK_TARGET_VALUE,
+	AI_RULES_HIJACK_EXPANSION,
+	// Staged dismount and post-delivery economic harassment.
+	AI_RULES_SPLIT_DEMO_RAID,
+	// Restrict ambushes to the intended base; wait for actual blast clearance.
+	AI_RULES_RAID_CLEARANCE,
+	// Suppress independently acquired targets during a coordinated dismount.
+	AI_RULES_DEMO_HOLD_FIRE,
+	// Recover stalled foot scouts outside their own base and bound ambush deadlines.
+	AI_RULES_HIJACK_REPOSITION,
+	AI_RULES_CURRENT = AI_RULES_HIJACK_REPOSITION
 };

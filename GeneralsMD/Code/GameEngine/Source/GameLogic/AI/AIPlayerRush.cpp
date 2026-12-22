@@ -188,7 +188,7 @@ void AIPlayer::doRushOpening()
 		queueRushUnit("TankGattling");
 	else if (!queueRushUnit("VehicleListeningOutpost"))
 	{
-		queueRushUnit("VehicleGattlingTank");
+		queueRushUnit(TheGameLogic->followsAIRules(AI_RULES_SMART_SORTIES) ? "TankGattling" : "VehicleGattlingTank");
 	}
 }
 
@@ -432,6 +432,8 @@ void MaverickAI::rushUseRaptor(Object *raptor, const Player *player)
 	{
 		if (enemy->isEffectivelyDead() || enemy->isContained() || !enemy->isKindOf(KINDOF_AIRCRAFT) ||
 			player->getRelationship(enemy->getTeam()) != ENEMIES || !maverickKnowsAbout(enemy, player->getPlayerIndex()) ||
+			(TheGameLogic->followsAIRules(AI_RULES_SMART_SORTIES) &&
+			 (!wingEligibleTarget(enemy) || !wingIsHelicopter(enemy) || TheGameLogic->isNoRushProtected(enemy, player))) ||
 			raptor->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, enemy, CMD_FROM_AI) < ATTACKRESULT_POSSIBLE_AFTER_MOVING)
 			continue;
 		const Coord3D &other = *enemy->getPosition();

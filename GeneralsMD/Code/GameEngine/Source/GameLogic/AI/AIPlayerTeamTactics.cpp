@@ -96,6 +96,39 @@ void AIPlayer::commandTeams(const TacticsScan &scan)
 		return maverickSiegeValue( structure, owner >= 0 && owner < MAX_PLAYER_COUNT && poweredDefenses[owner] );
 	};
 
+	// GeneralsX @feature Codex 20/12/2026 A sole survivor of a multi-unit wave should regroup only
+	// if the local balance of armed forces is unfavorable; winning survivors keep pressing.
+	if (TheGameLogic->followsAIRules(AI_RULES_SMART_SORTIES) && !defendingHome)
+	{
+		for (Object *unit = TheGameLogic->getFirstObject(); unit; unit = unit->getNextObject())
+		{
+			Team *team = unit->getTeam();
+			if (unit->getControllingPlayer() != m_player || unit->isEffectivelyDead() || unit->isContained() ||
+			    !unit->getAI() || !unit->isKindOf(KINDOF_CAN_ATTACK) || unit->isKindOf(KINDOF_AIRCRAFT) ||
+			    unit->isKindOf(KINDOF_STRUCTURE) || unit->isKindOf(KINDOF_DOZER) || unit->isKindOf(KINDOF_HARVESTER) ||
+			    unit->isKindOf(KINDOF_DRONE) || maverickIsBound(unit) || !team || team == m_player->getDefaultTeam() ||
+			    !team->isActive() || team->getTargetableCount() != 1 || maverickInTeamArray(team, assemblingTeams, numAssembling) ||
+			    unit->getID() == m_capturerID || unit->getID() == m_hijackerID || unit->getID() == m_scoutID[0] ||
+			    unit->getID() == m_scoutID[1] || unit->findSpecialPowerModuleInterface(SPECIAL_BLACKLOTUS_CAPTURE_BUILDING))
+				continue;
+			const TeamTemplateInfo *info = team->getPrototype()->getTemplateInfo();
+			Int expected = 0;
+			for (Int i = 0; i < info->m_numUnitsInfo; ++i)
+				expected += info->m_unitsInfo[i].maxUnits;
+			if (expected < 2)
+				continue;
+			const Coord3D &at = *unit->getPosition();
+			Real ours, theirs;
+			localGroundPower(m_player, at, 500.0f, &ours, &theirs);
+			if (theirs <= ours)
+				continue;
+			unit->setTeam(m_player->getDefaultTeam());
+			unit->getAI()->aiIdle(CMD_FROM_AI);
+			if (TheGlobalData->m_aiTrace)
+				printf("GX_REGROUP %u %d %d %.0f %.0f\n", now, me, int(unit->getID()), ours, theirs);
+		}
+	}
+
 	for( Player::PlayerTeamList::const_iterator t = m_player->getPlayerTeams()->begin(); t != m_player->getPlayerTeams()->end(); ++t )
 	{
 		for( DLINK_ITERATOR<Team> iter = (*t)->iterate_TeamInstanceList(); !iter.done(); iter.advance() )
@@ -134,7 +167,109 @@ void AIPlayer::commandTeams(const TacticsScan &scan)
 				if( ai == nullptr )
 					continue;
 
+				if (reservedDemoRaidUnit(unit->getID()) || reservedTechnicalSafety(unit->getID())) continue;
 				const Coord3D *pos = unit->getPosition();
+				if (TheGameLogic->followsAIRules(AI_RULES_SMART_SORTIES))
+				{
+					if (TheGameLogic->followsAIRules(AI_RULES_REFINED_STAGING) && now < 600u * LOGICFRAMES_PER_SECOND &&
+					    m_player->getSide().startsWith("GLA") && gameOpening() != OPENING_NORMAL &&
+					    unit->getTeam() == m_player->getDefaultTeam())
+					{
+						// Never replace the dedicated raid's driving/boarding order
+						// with a generic attack on a nearby defense building.
+						if (strstr(unit->getTemplate()->getName().str(), "Technical") && unit->getContain() &&
+						    (unit->getContain()->getContainCount() > 0 || (TheGameLogic->followsAIRules(AI_RULES_FAST_RAID_CREWS) ? now < 180u * LOGICFRAMES_PER_SECOND : TheGameLogic->followsAIRules(AI_RULES_BUSTER_RESERVE) ?
+						    TheGameLogic->followsAIRules(AI_RULES_TEST_RESERVE_FLANKS) : TheGameLogic->followsAIRules(AI_RULES_TEST_RECOVERY_FLANKS)))) continue;
+						if (TheGameLogic->followsAIRules(AI_RULES_FAST_RAID_CREWS) && now < 180u * LOGICFRAMES_PER_SECOND &&
+						    wingDist(*pos, m_baseCenter) < sqr(m_baseRadius * 1.5f) && unit->isKindOf(KINDOF_INFANTRY))
+						{
+							const char *name = unit->getTemplate()->getName().str();
+							const Opening opening = gameOpening();
+							if ((opening == OPENING_DEMOLITION_RUSH && strstr(name, "InfantryTerrorist")) ||
+							    (opening == OPENING_HIJACK_RUSH && (strstr(name, "InfantryHijacker") || strstr(name, "InfantryTunnelDefender"))) ||
+							    (opening == OPENING_ROCKET_RUSH && strstr(name, "InfantryTunnelDefender"))) continue;
+						}
+						if (const Object *boarding = ai->getEnterTarget())
+							if (strstr(boarding->getTemplate()->getName().str(), "Technical")) continue;
+					}
+					// GeneralsX @feature Codex 21/12/2026 Preserve capture assignments and neutral buildings.
+					if (isOilCapturer(unit->getID())) continue;
+					if (const auto *capture = unit->findSpecialAbilityUpdate(SPECIAL_INFANTRY_CAPTURE_BUILDING))
+						if (capture->isActive()) continue;
+					Object *victim = ai->getCurrentVictim();
+					// Give idle/stray capture infantry (including the second Red Guard) a nearby objective.
+					if (unit->findSpecialPowerModuleInterface(SPECIAL_INFANTRY_CAPTURE_BUILDING) &&
+					    (!victim || victim->isKindOf(KINDOF_STRUCTURE)))
+					{
+						Real nearest = sqr(750.0f);
+						Object *tech = nullptr;
+						for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+						{
+							if (o->isEffectivelyDead() || !o->isKindOf(KINDOF_TECH_BUILDING) || !o->isKindOf(KINDOF_CAPTURABLE) ||
+							    o->isKindOf(KINDOF_IMMUNE_TO_CAPTURE) || m_player->getRelationship(o->getTeam()) == ALLIES ||
+							    !maverickKnowsAbout(o, me) || TheGameLogic->isNoRushProtected(o, m_player)) continue;
+							const Real d = wingDist(*pos, *o->getPosition());
+							if (d >= nearest) continue;
+							if (!captureTargetClaimed(o, unit, m_player)) { tech = o; nearest = d; }
+						}
+						if (tech) victim = tech;
+					}
+					if (victim && victim->isKindOf(KINDOF_STRUCTURE) && m_player->getRelationship(victim->getTeam()) != ENEMIES &&
+					    !(victim->isKindOf(KINDOF_CAPTURABLE) && unit->findSpecialPowerModuleInterface(SPECIAL_INFANTRY_CAPTURE_BUILDING)))
+					{
+						ai->aiIdle(CMD_FROM_AI);
+						continue;
+					}
+					if (victim && victim->isKindOf(KINDOF_TECH_BUILDING) && victim->isKindOf(KINDOF_CAPTURABLE) &&
+					    !victim->isKindOf(KINDOF_IMMUNE_TO_CAPTURE) && unit->findSpecialPowerModuleInterface(SPECIAL_INFANTRY_CAPTURE_BUILDING))
+					{
+						const auto *upgrade = TheUpgradeCenter->findUpgrade("Upgrade_InfantryCaptureBuilding");
+						Real ours, theirs;
+						localGroundPower(m_player, *victim->getPosition(), 420.0f, &ours, &theirs);
+						Coord3D approach = maverickComputeOffsetToward(*victim->getPosition(), *pos, 75.0f);
+						if (captureTargetClaimed(victim, unit, m_player) && ai->getCurrentVictim() == victim)
+						{ ai->aiIdle(CMD_FROM_AI); continue; }
+						if (!captureTargetClaimed(victim, unit, m_player) && theirs <= ours && TheAI->pathfinder()->clientSafeQuickDoesPathExist(ai->getLocomotorSet(), pos, &approach))
+						{
+							if (upgrade && !m_player->hasUpgradeComplete(upgrade))
+							{
+								buildUpgrade("Upgrade_InfantryCaptureBuilding");
+								ai->aiIdle(CMD_FROM_AI);
+								continue;
+							}
+							if (TheActionManager->canCaptureBuilding(unit, victim, CMD_FROM_AI))
+							{
+								unit->findSpecialPowerModuleInterface(SPECIAL_INFANTRY_CAPTURE_BUILDING)->doSpecialPowerAtObject(victim, 0);
+								if (TheGlobalData->m_aiTrace) printf("GX_RECAPTURE %u %d %d %d\n", now, me, int(unit->getID()), int(victim->getID()));
+								continue;
+							}
+						}
+					}
+					if (victim && victim->isKindOf(KINDOF_TECH_BUILDING) && m_player->getRelationship(victim->getTeam()) != ENEMIES && ai->getCurrentVictim() == victim)
+					{ ai->aiIdle(CMD_FROM_AI); continue; }
+					// Dedicated demolition and transport routines own their loading/attack orders.
+					if (now >= 600u * LOGICFRAMES_PER_SECOND && (strstr(unit->getTemplate()->getName().str(), "Terrorist") || strstr(unit->getTemplate()->getName().str(), "Technical")))
+						continue;
+					if (loadsOwnBus(unit) && unit->getContain() && unit->getContain()->getContainCount() < 4)
+						continue;
+					if (TheGameLogic->followsAIRules(AI_RULES_REFINED_STAGING) && loadsOwnBus(unit) && unit->getContain() &&
+					    Int(unit->getContain()->getContainCount()) < unit->getContain()->getContainMax() &&
+					    wingDist(*pos, m_baseCenter) < sqr(max(600.0f, 1.5f * m_baseRadius)) &&
+					    m_influence.enemyAt(pos->x, pos->y) <= 0.0f)
+						continue; // Let a safe home bus complete its crew.
+					if (TheGameLogic->followsAIRules(AI_RULES_FAST_RAID_CREWS) && now < 180u * LOGICFRAMES_PER_SECOND &&
+						    wingDist(*pos, m_baseCenter) < sqr(m_baseRadius * 1.5f) && unit->isKindOf(KINDOF_INFANTRY))
+						{
+							const char *name = unit->getTemplate()->getName().str();
+							const Opening opening = gameOpening();
+							if ((opening == OPENING_DEMOLITION_RUSH && strstr(name, "InfantryTerrorist")) ||
+							    (opening == OPENING_HIJACK_RUSH && (strstr(name, "InfantryHijacker") || strstr(name, "InfantryTunnelDefender"))) ||
+							    (opening == OPENING_ROCKET_RUSH && strstr(name, "InfantryTunnelDefender"))) continue;
+						}
+						if (const Object *boarding = ai->getEnterTarget())
+						if (loadsOwnBus(boarding) || (now >= 600u * LOGICFRAMES_PER_SECOND && strstr(boarding->getTemplate()->getName().str(), "Technical")))
+							continue;
+				}
 
 				// GeneralsX @feature fbraz3 01/12/2026 Escort mobile healers (e.g., Ambulance) behind active combat blobs
 				if( maverickIsMobileHealer( unit ) )
@@ -302,6 +437,8 @@ void AIPlayer::commandTeams(const TacticsScan &scan)
 								continue;
 							if( ally->getID() == m_capturerID || ally->getID() == m_hijackerID || ally->getID() == m_scoutID[0] || ally->getID() == m_scoutID[1] )
 								continue;
+							if (TheGameLogic->followsAIRules(AI_RULES_SMART_SORTIES) &&
+							    (isOilCapturer(ally->getID()) || activeCaptureTarget(ally) != INVALID_ID)) continue;
 							AIUpdateInterface *infAI = ally->getAI();
 							if( infAI == nullptr || infAI->isAttacking() )
 								continue;
@@ -381,6 +518,8 @@ void AIPlayer::commandTeams(const TacticsScan &scan)
 								continue;
 							if( ally->getID() == m_capturerID || ally->getID() == m_hijackerID || ally->getID() == m_scoutID[0] || ally->getID() == m_scoutID[1] )
 								continue;
+							if (TheGameLogic->followsAIRules(AI_RULES_SMART_SORTIES) &&
+							    (isOilCapturer(ally->getID()) || activeCaptureTarget(ally) != INVALID_ID)) continue;
 							AIUpdateInterface *pAI = ally->getAI();
 							const BodyModuleInterface *pBody = ally->getBodyModule();
 							const Real pMaxHp = (pBody != nullptr) ? pBody->getMaxHealth() : 0.0f;
@@ -691,6 +830,8 @@ void AIPlayer::commandTeams(const TacticsScan &scan)
 									continue;
 								if( ally->getID() == m_capturerID || ally->getID() == m_hijackerID || ally->getID() == m_scoutID[0] || ally->getID() == m_scoutID[1] )
 									continue;
+								if (TheGameLogic->followsAIRules(AI_RULES_SMART_SORTIES) &&
+								    (isOilCapturer(ally->getID()) || activeCaptureTarget(ally) != INVALID_ID)) continue;
 								AIUpdateInterface *aAI = ally->getAI();
 								const BodyModuleInterface *aBody = ally->getBodyModule();
 								const Real aMaxHp = (aBody != nullptr) ? aBody->getMaxHealth() : 0.0f;

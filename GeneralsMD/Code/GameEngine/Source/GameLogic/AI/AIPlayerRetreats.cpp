@@ -50,7 +50,11 @@ void AIPlayer::doRetreats()
 	// GeneralsX @feature fbraz3 01/12/2026 Garrison empty defensive bunkers/firebases near base
 	for( Object *emptyGarrison = TheGameLogic->getFirstObject(); emptyGarrison; emptyGarrison = emptyGarrison->getNextObject() )
 	{
-		if( emptyGarrison->isEffectivelyDead() || emptyGarrison->getControllingPlayer() != m_player )
+		// GeneralsX @feature Codex 21/12/2026 Occupy useful neutral garrisons rather than destroy them.
+		const Bool neutral = TheGameLogic->followsAIRules(AI_RULES_SMART_SORTIES) &&
+		    emptyGarrison->getControllingPlayer() != m_player &&
+		    m_player->getRelationship(emptyGarrison->getTeam()) == NEUTRAL;
+		if( emptyGarrison->isEffectivelyDead() || (emptyGarrison->getControllingPlayer() != m_player && !neutral) )
 			continue;
 		if( !emptyGarrison->isKindOf( KINDOF_STRUCTURE ) || emptyGarrison->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) || emptyGarrison->testStatus( OBJECT_STATUS_SOLD ) )
 			continue;
@@ -60,7 +64,14 @@ void AIPlayer::doRetreats()
 		if( contain == nullptr || contain->isTunnelContain() || contain->getContainMax() <= 0 ||
 		    contain->getContainCount() >= (rockets ? min(3, Int(contain->getContainMax())) : 1) )
 			continue;
-		if (wingDist(*emptyGarrison->getPosition(), m_baseCenter) > (rockets ? sqr(880.0f) : homeRadiusSqr))
+		if (neutral)
+		{
+			if (!contain->isGarrisonable() || !maverickKnowsAbout(emptyGarrison, m_player->getPlayerIndex())) continue;
+			Real ours, theirs;
+			localGroundPower(m_player, *emptyGarrison->getPosition(), 500.0f, &ours, &theirs);
+			if (ours < max(500.0f, theirs) || (m_wingRole != WingFlank && wingDist(*emptyGarrison->getPosition(), m_baseCenter) > sqr(1200.0f))) continue;
+		}
+		else if (wingDist(*emptyGarrison->getPosition(), m_baseCenter) > (rockets ? sqr(880.0f) : homeRadiusSqr))
 			continue;
 
 		Object *bestInf = nullptr;
@@ -74,6 +85,9 @@ void AIPlayer::doRetreats()
 				continue;
 			if( obj->getID() == m_capturerID || obj->getID() == m_hijackerID || obj->getID() == m_scoutID[0] || obj->getID() == m_scoutID[1] )
 				continue;
+			if (TheGameLogic->followsAIRules(AI_RULES_SMART_SORTIES) && (isOilCapturer(obj->getID()) || activeCaptureTarget(obj) != INVALID_ID)) continue;
+			if (neutral && (isOilCapturer(obj->getID()) || obj->findSpecialPowerModuleInterface(SPECIAL_BLACKLOTUS_CAPTURE_BUILDING) ||
+			    strstr(obj->getTemplate()->getName().str(), "Terrorist"))) continue;
 			AIUpdateInterface *infAI = obj->getAI();
 			if (rockets)
 			{
@@ -84,6 +98,11 @@ void AIPlayer::doRetreats()
 			if( infAI == nullptr || !infAI->isIdle() || (infAI->getMoodMatrixValue() & MM_Mood_Sleep) != 0 || !contain->isValidContainerFor( obj, TRUE ) )
 				continue;
 			const Real d = sqr( obj->getPosition()->x - emptyGarrison->getPosition()->x ) + sqr( obj->getPosition()->y - emptyGarrison->getPosition()->y );
+			if (neutral)
+			{
+				Coord3D approach = maverickComputeOffsetToward(*emptyGarrison->getPosition(), *obj->getPosition(), 60.0f);
+				if (!TheAI->pathfinder()->clientSafeQuickDoesPathExist(infAI->getLocomotorSet(), obj->getPosition(), &approach)) continue;
+			}
 			if( d < bestInfSqr )
 			{
 				bestInf = obj;
@@ -123,6 +142,7 @@ void AIPlayer::doRetreats()
 					continue;
 				if( unit->isKindOf( KINDOF_STRUCTURE ) || unit->isKindOf( KINDOF_DOZER ) || unit->isKindOf( KINDOF_HARVESTER ) || unit->isKindOf( KINDOF_AIRCRAFT ) )
 					continue;
+				if (reservedDemoRaidUnit(unit->getID())) continue;
 				if( unit->getID() == m_capturerID || unit->getID() == m_hijackerID )
 					continue;
 				AIUpdateInterface *ai = unit->getAI();
@@ -331,7 +351,8 @@ void AIPlayer::doCapture()
 	}
 
 	const Bool secureOil = TheGameLogic->usesWingCoordination() && m_wingRole == WingFlank;
-	if (secureOil && capturer)
+	const Bool smart = TheGameLogic->followsAIRules(AI_RULES_SMART_SORTIES);
+	if ((secureOil || smart) && capturer)
 	{
 		for (auto &id : m_scoutID)
 			if (id == capturer->getID())
@@ -345,17 +366,23 @@ void AIPlayer::doCapture()
 	{
 		if( obj->isEffectivelyDead() || !obj->isKindOf( KINDOF_TECH_BUILDING ) || obj->isKindOf( KINDOF_IMMUNE_TO_CAPTURE ) )
 			continue;
+		if (smart && (!obj->isKindOf(KINDOF_CAPTURABLE) || captureTargetClaimed(obj, capturer, m_player))) continue;
 		if( m_player->getRelationship( obj->getTeam() ) == ALLIES || obj->getControllingPlayer() == m_player )
 			continue;
 		if( !maverickKnowsAbout( obj, me ) )
 			continue;
+		if (smart && capturer && capturer->getAI())
+		{
+			Coord3D approach = maverickComputeOffsetToward(*obj->getPosition(), *capturer->getPosition(), 75.0f);
+			if (!TheAI->pathfinder()->clientSafeQuickDoesPathExist(capturer->getAI()->getLocomotorSet(), capturer->getPosition(), &approach)) continue;
+		}
 		const Bool laneOil=m_wingRole==WingFlank && wingDist(*obj->getPosition(),m_wingOil)<sqr(480.0f);
-		if (secureOil && obj->getTemplate()->getName() != "TechOilDerrick")
+		if (!smart && secureOil && obj->getTemplate()->getName() != "TechOilDerrick")
 			continue;
 		// The oil capturers take the derricks.
 		if (playsOil() && obj->getTemplate()->getName() == "TechOilDerrick")
 			continue;
-		if (TheGameLogic->usesWingSupport() && m_wingRole == WingFlank && !laneOil)
+		if (!smart && TheGameLogic->usesWingSupport() && m_wingRole == WingFlank && !laneOil)
 			continue;
 		const Real d = m_wingRole==WingFlank ?
 			wingDist(*obj->getPosition(),capturer ? *capturer->getPosition() : m_baseCenter) + (laneOil ? 0 : sqr(5000.0f)) :
@@ -387,12 +414,13 @@ void AIPlayer::doCapture()
 	}
 
 	AIUpdateInterface *ai = capturer->getAI();
-	const Bool reclaim = TheGameLogic->usesWingSupport() && m_wingRole == WingFlank;
+	// GeneralsX @feature Codex 21/12/2026 Capturers may reclaim any reachable tech structure.
+	const Bool reclaim = smart || (TheGameLogic->usesWingSupport() && m_wingRole == WingFlank);
 	if (!ai || capturer->testStatus(OBJECT_STATUS_IS_USING_ABILITY))
 		return;
 	// A second order resets the facing and unpack timers, even while the
 	// ability has not set IS_USING_ABILITY yet. Let it finish approaching.
-	if (secureOil)
+	if (secureOil || smart)
 	{
 		auto capture = capturer->findSpecialAbilityUpdate(SPECIAL_INFANTRY_CAPTURE_BUILDING);
 		if (capture && capture->isActive())
@@ -429,7 +457,20 @@ void AIPlayer::doHijack()
 
 	if( --m_hijackTimer > 0 )
 		return;
-	m_hijackTimer = 5 * LOGICFRAMES_PER_SECOND;
+	const Bool walking=useWalkingHijack() && TheGameLogic->getFrame()<(TheGameLogic->followsAIRules(AI_RULES_HIJACK_EXPANSION)?300u:210u)*LOGICFRAMES_PER_SECOND;
+	m_hijackTimer = (walking ? 1 : 5) * LOGICFRAMES_PER_SECOND;
+
+	// Leave the early opening's Hijacker available for the transport.
+	// Once the opening closes, ordinary interception resumes.
+	if (!walking && TheGameLogic->followsAIRules(AI_RULES_RAID_MUSTER) &&
+	    TheGameLogic->getFrame() <= 180u * LOGICFRAMES_PER_SECOND &&
+	    gameOpening() == OPENING_HIJACK_RUSH &&
+	    (!TheGameLogic->followsAIRules(AI_RULES_HIJACK_RETREAT) ||
+	     TheGameLogic->getFrame() >= m_raidAbortUntil || m_raidAbortRide != INVALID_ID))
+	{
+		m_hijackerID = INVALID_ID;
+		return;
+	}
 
 	Object *thief = TheGameLogic->findObjectByID( m_hijackerID );
 	if( thief && (thief->isEffectivelyDead() || thief->getControllingPlayer() != m_player) )
@@ -459,6 +500,7 @@ void AIPlayer::doHijack()
 		return;
 
 	AIUpdateInterface *ai = thief->getAI();
+	if (walking && thief->getID()==m_earlyFootHijacker && doOpeningHijack(thief)) return;
 	if( ai == nullptr || !ai->isIdle() )
 		return;
 
@@ -490,7 +532,7 @@ void AIPlayer::doHijack()
 				continue;
 			const Real d = wingDist( *obj->getPosition(), *from );
 			if( d > sqr( 1500.0f ) || (intruder && d >= intruderDist) || !ownGround( *obj->getPosition() ) ||
-				!TheActionManager->canHijackVehicle( thief, obj, CMD_FROM_AI ) )
+				!usefulHijackVehicle(obj) || !TheActionManager->canHijackVehicle( thief, obj, CMD_FROM_AI ) )
 				continue;
 			intruder = obj;
 			intruderDist = d;
@@ -517,7 +559,7 @@ void AIPlayer::doHijack()
 				continue;
 			const Real d = wingDist( *obj->getPosition(), *from );
 			const Real worth = (dozer ? 3000.0f : 2500.0f) - 0.5f * sqrtf( d );
-			if( d > sqr( 1600.0f ) || (target && worth <= bestWorth) || !TheActionManager->canHijackVehicle( thief, obj, CMD_FROM_AI ) )
+			if( d > sqr( 1600.0f ) || (target && worth <= bestWorth) || !usefulHijackVehicle(obj) || !TheActionManager->canHijackVehicle( thief, obj, CMD_FROM_AI ) )
 				continue;
 			Bool guarded = unseen && (detectorNear( *obj->getPosition(), HIJACK_DETECTOR_GAP ) || !openGround( *obj->getPosition() ));
 			for( Object *g = TheGameLogic->getFirstObject(); !unseen && g && !guarded; g = g->getNextObject() )
@@ -552,7 +594,7 @@ void AIPlayer::doHijack()
 			continue;
 		if( unseen && (detectorNear( *obj->getPosition(), HIJACK_DETECTOR_GAP ) || !openGround( *obj->getPosition() )) )
 			continue;
-		if( TheActionManager->canHijackVehicle( thief, obj, CMD_FROM_AI ) && (target == nullptr || d < bestDistSqr) )
+		if( usefulHijackVehicle(obj) && TheActionManager->canHijackVehicle( thief, obj, CMD_FROM_AI ) && (target == nullptr || d < bestDistSqr) )
 		{
 			target = obj;
 			bestDistSqr = d;

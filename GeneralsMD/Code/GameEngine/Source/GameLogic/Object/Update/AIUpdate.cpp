@@ -53,6 +53,7 @@
 #include "GameClient/InGameUI.h"  // useful for printing quick debug strings when we need to
 
 #include "GameLogic/AI.h"
+#include "GameLogic/AIPlayer.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -64,6 +65,7 @@
 #include "GameLogic/Module/HackInternetAIUpdate.h"
 #include "GameLogic/Module/HordeUpdate.h"
 #include "GameLogic/Module/BehaviorModule.h"
+#include "GameLogic/Module/SpecialAbilityUpdate.h"
 #include "GameLogic/Object.h"
 
 #include "GameLogic/PartitionManager.h"
@@ -3430,6 +3432,30 @@ void AIUpdateInterface::privateFollowPath( std::vector<Coord3D>* path, Object *i
 /**
  * Attack given object
  */
+// GeneralsX: generic team attack-move orders must not steal a Maverick infantry
+// capture assignment. Explicit movement/retreat and attacks on other targets still
+// cancel it; humans and Lotus abilities retain the normal interruption rules.
+static Bool preserveInfantryCapture(Object *unit, CommandSourceType source, const Object *attackTarget)
+{
+	if (source != CMD_FROM_AI || !unit->isKindOf(KINDOF_INFANTRY) ||
+	    !TheGameLogic->followsAIRules(AI_RULES_SMART_SORTIES) ||
+	    !unit->getControllingPlayer()->isMaverickAIPlayer())
+		return FALSE;
+	const auto *capture = unit->findSpecialAbilityUpdate(SPECIAL_INFANTRY_CAPTURE_BUILDING);
+	if (!capture || capture->getActiveTargetID() == INVALID_ID)
+		return FALSE;
+	const Object *target = TheGameLogic->findObjectByID(capture->getActiveTargetID());
+	if (!target || target->isEffectivelyDead() || target->getControllingPlayer() == unit->getControllingPlayer() ||
+	    (attackTarget && attackTarget != target))
+		return FALSE;
+	// Sample once per second rather than filling the log with repeated team orders.
+	if (TheGlobalData->m_aiTrace && TheGameLogic->getFrame() % LOGICFRAMES_PER_SECOND == 0)
+		printf("GX_CAPTURE_OVERRIDE %u %d %d %d %s\n", TheGameLogic->getFrame(),
+		       unit->getControllingPlayer()->getPlayerIndex(), int(unit->getID()), int(target->getID()),
+		       attackTarget ? "attack-capture-target" : "attack-move");
+	return TRUE;
+}
+
 void AIUpdateInterface::privateAttackObject( Object *victim, Int maxShotsToFire, CommandSourceType cmdSource )
 {
 	//Resetting the locomotor here was initially added for scripting purposes. It has been moved
@@ -3444,6 +3470,8 @@ void AIUpdateInterface::privateAttackObject( Object *victim, Int maxShotsToFire,
 		return;
 	}
 
+	if (preserveInfantryCapture(getObject(), cmdSource, victim))
+		return;
 	getStateMachine()->clear();
 	getStateMachine()->setGoalObject( victim );
 	setLastCommandSource( cmdSource );
@@ -3603,6 +3631,8 @@ void AIUpdateInterface::privateAttackMoveToPosition( const Coord3D *pos, Int max
 {
 	if (m_isAiDead || getObject()->isMobile() == FALSE)
 		return;
+	if (preserveInfantryCapture(getObject(), cmdSource, nullptr))
+		return;
 
 	//Resetting the locomotor here was initially added for scripting purposes. It has been moved
 	//to the responsibility of the script to reset the locomotor before moving. This is needed because
@@ -3628,6 +3658,8 @@ void AIUpdateInterface::privateAttackMoveToPosition( const Coord3D *pos, Int max
 void AIUpdateInterface::privateAttackFollowWaypointPath( const Waypoint *way, Int maxShotsToFire, Bool asTeam, CommandSourceType cmdSource )
 {
 	if (m_isAiDead || getObject()->isMobile() == FALSE)
+		return;
+	if (preserveInfantryCapture(getObject(), cmdSource, nullptr))
 		return;
 
 	//Resetting the locomotor here was initially added for scripting purposes. It has been moved
@@ -4533,6 +4565,12 @@ Bool AIUpdateInterface::canAutoAcquireWhileStealthed() const
 Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuringIdle )
 {
 	Object *obj = getObject();
+	// A raid's selected crew and transport must not independently acquire
+	// a target before the transport is outside its own blast area.
+	if (TheGameLogic->followsAIRules(AI_RULES_DEMO_HOLD_FIRE))
+		if (const Player *p=obj->getControllingPlayer())
+			if (const AIPlayer *controller=p->getComputerController())
+				if (controller->holdsDemoRaidFire(obj->getID())) return nullptr;
 
 	// if we're dead, we can't attack
 	if (obj->isEffectivelyDead())

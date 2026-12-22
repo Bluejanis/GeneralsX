@@ -57,6 +57,7 @@ Bool AIPlayer::isOnOwnSide(const Coord3D &pos) const
 void AIPlayer::captureOil()
 {
 	const UnsignedInt now = TheGameLogic->getFrame();
+	const Bool smart = TheGameLogic->followsAIRules(AI_RULES_SMART_SORTIES);
 	if (now % (2 * LOGICFRAMES_PER_SECOND) != 0)
 		return;
 	Object *targets[maxOilCapturers];
@@ -108,6 +109,8 @@ void AIPlayer::captureOil()
 			if (m_oilCapturers[s] == INVALID_ID)
 			{
 				m_oilCapturers[s] = o->getID();
+				if (smart)
+					for (auto &id : m_scoutID) if (id == o->getID()) id = INVALID_ID;
 				capturers[ready++] = o;
 				break;
 			}
@@ -135,9 +138,11 @@ void AIPlayer::captureOil()
 	Bool busy[maxOilCapturers] = {};
 	for (Int t = 0; t < count; ++t)
 	{
+		if (smart && captureTargetClaimed(targets[t], nullptr, m_player)) continue;
 		Int pick = -1;
 		for (Int c = 0; c < ready; ++c)
 		{
+			if (smart && activeCaptureTarget(capturers[c]) != INVALID_ID) continue;
 			if (!busy[c] && (pick < 0 || wingDist(*capturers[c]->getPosition(), *targets[t]->getPosition()) <
 			                                 wingDist(*capturers[pick]->getPosition(), *targets[t]->getPosition())))
 				pick = c;

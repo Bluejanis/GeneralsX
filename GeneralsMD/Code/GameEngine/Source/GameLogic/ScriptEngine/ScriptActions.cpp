@@ -4297,6 +4297,10 @@ void ScriptActions::doSkirmishFireSpecialPowerAtMostCost( const AsciiString &pla
 
 					if( locationFound && location.lengthSqr() > 0.0f )
 					{
+						// GeneralsX @feature Codex 21/12/2026 Record actual dispatch separately from target selection.
+						if (TheGlobalData->m_aiTrace)
+							printf("GX_STRIKE_ORDER %u %d %d %s %.1f %.1f\n", TheGameLogic->getFrame(),
+							       pPlayer->getPlayerIndex(), int(pObj->getID()), power->getName().str(), location.x, location.y);
 						mod->doSpecialPowerAtLocation( &location, INVALID_ANGLE, COMMAND_FIRED_BY_SCRIPT );
 					}
 					break;

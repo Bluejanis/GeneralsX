@@ -26,6 +26,13 @@ jobs:
     timeout-minutes: 45
 
     steps:
+      - name: Checkout Zero Hour AI QA tools
+        uses: actions/checkout@v6
+
+      - name: Test AI analysis tooling
+        shell: pwsh
+        run: python -m unittest discover -s scripts/qa -p "test_*.py"
+
       - name: Download game artifact
         uses: actions/download-artifact@v8
         with:
@@ -165,6 +172,10 @@ jobs:
             throw "Unable to configure the base Generals installation registry value"
           }
           Write-Host "Configured Zero Hour language: $language"
+
+      - name: Validate Zero Hour AI names against installed assets
+        shell: pwsh
+        run: python scripts/qa/check_ai_names.py --asset-path "$env:GAME_DIR"
 
       - name: Download replay files
         shell: pwsh

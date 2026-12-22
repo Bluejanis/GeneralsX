@@ -704,7 +704,18 @@ void AIPlayer::doAdaptiveEconomy()
 			// game does not have, so the Air Force never bought them.
 			const Bool laserMissiles = strcmp( kProUpgrades[i], "Upgrade_AirForceLaserMissiles" ) == 0 &&
 				TheGameLogic->followsAIRules( AI_RULES_RAPTOR_STRIKES );
-			const AsciiString upgName( laserMissiles ? "Upgrade_AmericaLaserMissiles" : kProUpgrades[i] );
+			// GeneralsX @bugfix Codex 20/12/2026 Validate upgrade identifiers against the retail INI data.
+			const char *name = laserMissiles ? "Upgrade_AmericaLaserMissiles" : kProUpgrades[i];
+			if (TheGameLogic->followsAIRules(AI_RULES_SMART_SORTIES))
+			{
+				if (strcmp(name, "Upgrade_AmericaStealthComanche") == 0)
+					name = "AirF_Upgrade_StealthComanche";
+				else if (strcmp(name, "Upgrade_GLAAnthraxGamma") == 0)
+					name = "Chem_Upgrade_GLAAnthraxGamma";
+				else if (strcmp(name, "Upgrade_GLADemolitions") == 0)
+					name = "Demo_Upgrade_SuicideBomb";
+			}
+			const AsciiString upgName(name);
 			const UpgradeTemplate *upg = TheUpgradeCenter->findUpgrade( upgName );
 			if( upg == nullptr || upg->getUpgradeType() == UPGRADE_TYPE_OBJECT )
 				continue;

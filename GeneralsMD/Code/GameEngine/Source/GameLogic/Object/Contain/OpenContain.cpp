@@ -36,6 +36,7 @@
 #include "Common/BitFlagsIO.h"
 #include "Common/GameAudio.h"
 #include "Common/GameState.h"
+#include "Common/GlobalData.h"
 #include "Common/Module.h"
 #include "Common/Player.h"
 #include "Common/RandomValue.h"
@@ -390,6 +391,13 @@ void OpenContain::addToContain( Object *rider )
 
 	// trigger an onContainedBy event for the object that just got "eaten" by us
 	rider->onContainedBy( getObject() );
+
+	// GeneralsX @feature Codex 21/12/2026 Record completed boarding, not
+	// merely the AI enter order. Trace-only; no simulation change.
+	if (TheGlobalData->m_aiTrace && strstr(getObject()->getTemplate()->getName().str(),"VehicleTechnical"))
+		if (const Player *owner=getObject()->getControllingPlayer())
+			printf("GX_RAID_BOARD_ACTUAL %u %d %d %d %d\n",TheGameLogic->getFrame(),owner->getPlayerIndex(),
+			       int(getObject()->getID()),int(rider->getID()),int(getContainCount()));
 
 	doLoadSound();
 

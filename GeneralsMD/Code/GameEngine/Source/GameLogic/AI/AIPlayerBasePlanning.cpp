@@ -343,7 +343,7 @@ Bool AIPlayer::isCloserToEnemy( const Coord3D *pos ) const
 	return teamDistSqr * 0.4f > enemyDistSqr * 0.6f;
 }
 
-static Bool hasSuppliesNearby( const Object *supplyCenter )
+Bool MaverickAI::hasSuppliesNearby( const Object *supplyCenter )
 {
 	static const NameKeyType key_warehouseUpdate = NAMEKEY( "SupplyWarehouseDockUpdate" );
 	const Coord3D *pos = supplyCenter->getPosition();

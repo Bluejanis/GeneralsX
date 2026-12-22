@@ -36,7 +36,7 @@ GeneralsX is a cross-platform port of Command & Conquer: Generals Zero Hour for 
 8. **No band-aids** – Fix underlying issues, not symptoms
 9. **Update worklog** – Update `docs/WORKLOG/YYYY-MM-DIARY.md` before committing (see [.github/instructions/docs.instructions.md](.github/instructions/docs.instructions.md) for details)
 10. **Reference repos** – Study patterns, don't copy-paste
-11. **Backport to Generals** – Bugfixes and improvements must be backported to the Generals base game.
+11. **Zero Hour first** - Do not backport fixes or improvements to the base Generals game unless Janis explicitly requests it.
 12. **NGMP over GameSpy** – The legacy GameSpy online backend is being discontinued. NGMP (`GeneralsOnline`) is the sole online multiplayer target. Singleplayer, Skirmish (vs AI), and LAN multiplayer must remain fully functional. GameSpy online compatibility is explicitly NOT required and must NOT block NGMP work. See [ngmp.instructions.md](.github/instructions/ngmp.instructions.md) for the full compatibility policy.
 
 ## Cross-Platform Determinism (Mac vs Linux)
@@ -141,19 +141,11 @@ Docker is the recommended build method on Linux hosts to ensure all toolchain re
     ```
 
 ## Target Priority
-1. **GeneralsXZH** (Zero Hour) – Primary target, most feature-complete
-2. **GeneralsX** (Base game) – Stable and functional. Bugfixes and improvements must be backported.
+1. **GeneralsXZH** (Zero Hour) - Primary target.
+2. **GeneralsX** (Base game) - Reference only for Janis's work.
 
 ## Backport Rules
-**Backport to Generals when:**
-- Change is platform/backend code (SDL3, `Core/Drivers/Graphics/`, `Core/Drivers/Audio/`) or a general bugfix/improvement
-- Change is in shared Core libraries
-- Change is low-risk and clearly applicable
-
-**Do NOT backport:**
-- Zero Hour-specific gameplay/logic
-- Expansion-specific features
-- High-risk changes to Zero Hour
+Janis explicitly requested no backporting to base Generals (21/12/2026). Do not edit or build the base game for Zero Hour work unless he explicitly requests it. Keep new Zero Hour simulation behavior gated to Zero Hour, including when touching shared Core code.
 
 ## DXVK Source of Truth (macOS)
 - Default: GitHub fork branch `generalsx-macos-v2.6` (auto-update enabled)
@@ -180,6 +172,12 @@ Docker is the recommended build method on Linux hosts to ensure all toolchain re
 cd ~/GeneralsX/GeneralsMD
 ./run.sh -win -logToCon 2>&1 | grep -v "D3DRS_PATCHSEGMENTS" | tee ~/GeneralsX/logs/manual_run.log
 ```
+
+### Zero Hour AI changes (context-efficient)
+- Read [the AI playtest workflow](docs/WORKDIR/support/AI_PLAYTEST_WORKFLOW.md) first. Run the name checker and Python QA tests before an expensive build/test.
+- Keep replay changes rule-gated; compare baseline/candidate with identical map, seats, seed and frames via `scripts/qa/run_ai_suite.py`. Run games sequentially.
+- Read the compact suite summary or `ai_trace_report.py report --focus ...`, not whole raw logs. Use bounded object/time/event queries for evidence. Enable detailed damage only when necessary.
+- Keep the current candidate staged locally for Janis to test without waiting for GitHub releases. Distinguish a staged build from an installed preview, and synthetic AI-only results from verified original replay CRCs.
 
 ### Debug GDB
 ```bash

@@ -201,6 +201,7 @@ public:
 	UnsignedInt getSpecialObjectMax() const;
 	Object* findSpecialObjectWithProducerID( const Object *target );
 	SpecialPowerType getSpecialPowerType() const;
+	ObjectID getActiveTargetID() const { return m_active ? m_targetID : INVALID_ID; }
 
 protected:
 	void onExit( Bool cleanup );

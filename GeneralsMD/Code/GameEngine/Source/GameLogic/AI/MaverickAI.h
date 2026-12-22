@@ -74,6 +74,16 @@
 namespace MaverickAI
 {
 
+Bool hasSuppliesNearby(const Object *supplyCenter);
+// Supply trucks cannot unlock foreign technology and have little value to GLA.
+inline Bool usefulHijackVehicle(const Object *o)
+{
+	return !TheGameLogic->followsAIRules(AI_RULES_HIJACK_TARGET_VALUE) ||
+	    (!o->isKindOf(KINDOF_HARVESTER) && !o->isKindOf(KINDOF_IMMOBILE));
+}
+ObjectID activeCaptureTarget(const Object *unit);
+Bool captureTargetClaimed(const Object *target, const Object *except, const Player *player);
+
 struct MaverickCombatAllyInfo
 {
 	Object *obj;
@@ -148,6 +158,11 @@ Bool maverickIsBound( Object *unit );
 Bool maverickIsMobileAA( Object *unit );
 Bool maverickTemplateMissileAA( const ThingTemplate *tmpl );
 Int wingWorth( const Object *target );
+Bool wingIsHelicopter(const Object *target);
+Bool wingEligibleTarget(const Object *target);
+Real wingLaserRange(const ThingTemplate *type);
+Bool wingLaserCovered(const Object *target, const Player *player);
+Object *wingPartialTarget(Object *jet, Player *player, Object *const *guns, Int gunCount, Bool routes);
 Int wingJetsFor( Object *jet, const Object *target, Int fewest, Real share );
 void wingSecondFactory( Player *player, Object **jets, Int count, Object *const *factories, const Int *need, const Real *score, Int factoryCount, const Object *first );
 void wingFronts( Player *player, const Coord3D &home, Object *const *aa, Int guns, Bool *busy, Coord3D *front, Int *fronts );
@@ -162,4 +177,5 @@ Bool wingRouteUnsafe(const Coord3D &from, const Coord3D &to, const Coord3D &gun,
 Bool wingLegSeen(Int playerIndex, const Coord3D &from, const Coord3D &to);
 Bool isSneakAttackTunnel(const Object *obj);
 Int alliedArmyNear(const Player *player, const Coord3D &pos, Real range);
+void localGroundPower(const Player *player, const Coord3D &pos, Real range, Real *friendly, Real *enemy);
 }

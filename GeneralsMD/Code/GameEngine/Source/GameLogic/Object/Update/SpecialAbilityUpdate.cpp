@@ -49,6 +49,7 @@
 #include "GameClient/GameText.h"
 
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/AIStateMachine.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
@@ -221,6 +222,34 @@ UpdateSleepTime SpecialAbilityUpdate::update()
   {
     onExit( false );
     return calcSleepTime();
+  }
+  // GeneralsX @bugfix Codex 21/12/2026 Same-source move orders must cancel capture and Lotus hacks.
+  // Facing is an actual AI state, not a permanent exemption after the first turn.
+  const SpecialPowerType type = data->m_specialPowerTemplate->getSpecialPowerType();
+  const Bool stationaryHack = type == SPECIAL_INFANTRY_CAPTURE_BUILDING ||
+      type == SPECIAL_BLACKLOTUS_CAPTURE_BUILDING || type == SPECIAL_BLACKLOTUS_STEAL_CASH_HACK ||
+      type == SPECIAL_BLACKLOTUS_DISABLE_VEHICLE_HACK;
+  if (TheGameLogic->followsAIRules(AI_RULES_SMART_SORTIES) && stationaryHack && m_packingState != STATE_PACKING)
+  {
+    Object *target = TheGameLogic->findObjectByID(m_targetID);
+    const AIStateType state = ai->getAIStateType();
+    const Bool turning = state == AI_FACE_OBJECT || state == AI_FACE_POSITION;
+    const Bool approaching = state == AI_MOVE_TO && !m_withinStartAbilityRange && target && ai->getGoalObject() == target;
+    const Bool replaced = state != AI_IDLE && state != AI_BUSY && !turning && !approaching;
+    const Bool outOfRange = m_withinStartAbilityRange && target &&
+        ThePartitionManager->getDistanceSquared(getObject(), target, FROM_BOUNDINGSPHERE_2D) > sqr(data->m_startAbilityRange);
+    if (!target || replaced || outOfRange)
+    {
+      if (TheGlobalData->m_aiTrace)
+        printf("GX_ABILITY_CANCEL %u %d %d %d %d %s %d %d %d %d %.1f %.1f\n", TheGameLogic->getFrame(), getObject()->getControllingPlayer()->getPlayerIndex(),
+               int(getObject()->getID()), int(m_targetID), int(type), !target ? "missing" : replaced ? "replaced" : "range",
+               int(state), ai->getGoalObject() ? int(ai->getGoalObject()->getID()) : -1,
+               int(m_withinStartAbilityRange), int(m_packingState),
+               target ? WWMath::Sqrtf(ThePartitionManager->getDistanceSquared(getObject(), target, FROM_BOUNDINGSPHERE_2D)) : -1.0f,
+               data->m_startAbilityRange);
+      onExit(FALSE);
+      return calcSleepTime();
+    }
   }
 	if( ai->isMoving() && isPowerCurrentlyInUse() && !m_facingInitiated )
   {
@@ -527,6 +556,13 @@ Bool SpecialAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPowerTem
   }
 
   m_active = true;
+  if (TheGlobalData->m_aiTrace && targetObj && (spTemplate->getSpecialPowerType() == SPECIAL_INFANTRY_CAPTURE_BUILDING ||
+      spTemplate->getSpecialPowerType() == SPECIAL_BLACKLOTUS_CAPTURE_BUILDING ||
+      spTemplate->getSpecialPowerType() == SPECIAL_BLACKLOTUS_STEAL_CASH_HACK ||
+      spTemplate->getSpecialPowerType() == SPECIAL_BLACKLOTUS_DISABLE_VEHICLE_HACK))
+    printf("GX_ABILITY_START %u %d %d %d %d %.1f\n", TheGameLogic->getFrame(),
+           getObject()->getControllingPlayer()->getPlayerIndex(), int(getObject()->getID()), int(m_targetID),
+           int(spTemplate->getSpecialPowerType()), WWMath::Sqrtf(ThePartitionManager->getDistanceSquared(getObject(), targetObj, FROM_BOUNDINGSPHERE_2D)));
 
   //Prevent other mutually exclusive specials from running (kill them now if we're starting something else)
   SpecialAbilityUpdate *disableSA;
@@ -984,6 +1020,13 @@ void SpecialAbilityUpdate::startPreparation()
 
   //Set the preparation timer
   m_prepFrames = data->m_preparationFrames;
+  if (TheGlobalData->m_aiTrace && (spTemplate->getSpecialPowerType() == SPECIAL_INFANTRY_CAPTURE_BUILDING ||
+      spTemplate->getSpecialPowerType() == SPECIAL_BLACKLOTUS_CAPTURE_BUILDING ||
+      spTemplate->getSpecialPowerType() == SPECIAL_BLACKLOTUS_STEAL_CASH_HACK ||
+      spTemplate->getSpecialPowerType() == SPECIAL_BLACKLOTUS_DISABLE_VEHICLE_HACK))
+    printf("GX_ABILITY_PREP %u %d %d %d %d %u\n", TheGameLogic->getFrame(),
+           getObject()->getControllingPlayer()->getPlayerIndex(), int(getObject()->getID()), int(m_targetID),
+           int(spTemplate->getSpecialPowerType()), unsigned(m_prepFrames));
 
   switch( spTemplate->getSpecialPowerType() )
   {
@@ -1260,6 +1303,7 @@ void SpecialAbilityUpdate::triggerAbilityEffect()
   const SpecialPowerTemplate *spTemplate = data->m_specialPowerTemplate;
   Object *object = getObject();
 
+
   if (TheGameLogic->isNoRushActive())
   {
     switch (spTemplate->getSpecialPowerType())
@@ -1279,6 +1323,15 @@ void SpecialAbilityUpdate::triggerAbilityEffect()
       default:
         break;
     }
+  }
+
+  if (TheGlobalData->m_aiTrace)
+  {
+    const auto type = spTemplate->getSpecialPowerType();
+    if (type == SPECIAL_INFANTRY_CAPTURE_BUILDING || type == SPECIAL_BLACKLOTUS_CAPTURE_BUILDING ||
+        type == SPECIAL_BLACKLOTUS_STEAL_CASH_HACK || type == SPECIAL_BLACKLOTUS_DISABLE_VEHICLE_HACK)
+      printf("GX_ABILITY_EFFECT %u %d %d %d %d\n", TheGameLogic->getFrame(), object->getControllingPlayer()->getPlayerIndex(),
+             int(object->getID()), int(m_targetID), int(type));
   }
 
   //Award experience to units for triggering the ability (optional and ini specified).

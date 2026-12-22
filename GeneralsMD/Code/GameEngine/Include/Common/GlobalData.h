@@ -431,6 +431,7 @@ public:
 	UnsignedInt m_syncTestFrames;
 	UnsignedInt m_syncTestSaveFrame;
 	AsciiString m_syncTestSaveName;
+	Bool m_aiTraceDamage;                               ///< Detailed combat and projectile diagnostics (opt-in).
 	Bool m_aiTrace;										///< Print AI decisions and deaths to stdout for match analysis.
 
 	Int m_maxParticleCount;						///< maximum number of particles that can exist

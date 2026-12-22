@@ -593,6 +593,24 @@ Object *AIPlayer::buildStructureWithDozer(const ThingTemplate *bldgPlan, BuildLi
 	if (money->countMoney()<bldgPlan->calcCostToBuild(m_player)) {
 		return nullptr;
 	}
+	// An opening raid needs its transport and passengers before building
+	// several static defenses. Keep one defense and permit extras when
+	// threatened or when the remaining cash covers the whole raid.
+	if (TheGameLogic->followsAIRules(AI_RULES_FAST_RAID_CREWS) && m_baseCenterSet &&
+	    TheGameLogic->getFrame() < 120u * LOGICFRAMES_PER_SECOND &&
+	    m_player->getSide().startsWith("GLA") && gameOpening() != OPENING_NORMAL &&
+	    bldgPlan->isKindOf(KINDOF_FS_BASE_DEFENSE) &&
+	    money->countMoney() < bldgPlan->calcCostToBuild(m_player) + 1800 &&
+	    m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_BASE_DEFENSE), KINDOFMASK_NONE) >= 1)
+	{
+		Bool threatened = FALSE;
+		for (Object *o = TheGameLogic->getFirstObject(); o && !threatened; o = o->getNextObject())
+			threatened = wingFinished(o) && m_player->getRelationship(o->getTeam()) == ENEMIES &&
+			    maverickKnowsAbout(o, m_player->getPlayerIndex()) && maverickCombatPower(o) > 0.0f &&
+			    wingDist(*o->getPosition(), m_baseCenter) < sqr(m_baseRadius + 500.0f);
+		if (!threatened) return nullptr;
+	}
+
 	// construct the building
 	Coord3D pos = *info->getLocation();
 	pos.z += TheTerrainLogic->getGroundHeight(pos.x, pos.y);
@@ -1321,7 +1339,7 @@ Bool AIPlayer::computeSuperweaponTarget(const SpecialPowerTemplate *power, Coord
 	if (TheGameLogic->followsAIRules(AI_RULES_MASS_STRIKES) && power &&
 	    power->getSpecialPowerType() != SPECIAL_SNEAK_ATTACK)
 	{
-		const Bool found = findMassStrikeTarget(retPos, weaponRadius);
+		const Bool found = findMassStrikeTarget(retPos, weaponRadius, power);
 		if (TheGlobalData->m_aiTrace && found)
 			printf("GX_STRIKE %u %d %s %.0f %.0f\n", TheGameLogic->getFrame(), m_player->getPlayerIndex(),
 			       power->getName().str(), retPos->x, retPos->y);
@@ -3504,6 +3522,7 @@ void AIPlayer::doUpgradesAndSkills()
 //DECLARE_PERF_TIMER(AIPlayer_update)
 void AIPlayer::update()
 {
+	if (runFocusedScenario()) return;
 	//USE_PERF_TIMER(AIPlayer_update)
 
 	const Bool noRushMatch = TheGameLogic->getNoRushMinutes() != 0;
@@ -3513,11 +3532,90 @@ void AIPlayer::update()
 		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 			if (o->isKindOf(KINDOF_STRUCTURE) && o->isKindOf(KINDOF_SUPPLY_SOURCE))
 				printf("GX_SOURCE %d %d %.0f %.0f %s\n", m_player->getPlayerIndex(), int(o->getID()), o->getPosition()->x, o->getPosition()->y, o->getTemplate()->getName().str());
+	if (TheGlobalData->m_aiTrace && TheGameLogic->getFrame() == 10)
+		printf("GX_TRACE_SCHEMA %u %d 1 %d\n", TheGameLogic->getFrame(),
+		       m_player->getPlayerIndex(), int(TheGlobalData->m_aiTraceDamage));
 	// Every 30 seconds: unspent money, power and what the AI is doing.
 	if (TheGlobalData->m_aiTrace && TheGameLogic->getFrame() % (30 * LOGICFRAMES_PER_SECOND) == 0)
+	{
 		printf("GX_ECON %u %d %u %d %d %s\n", TheGameLogic->getFrame(), m_player->getPlayerIndex(),
 		       m_player->getMoney()->countMoney(), int(m_player->getEnergy()->getProduction()),
 		       int(m_player->getEnergy()->getConsumption()), m_strategy ? m_strategy : "-");
+		// GeneralsX @feature Codex 21/12/2026 Low-frequency snapshots expose capacity and force without reading every order.
+		Int pendingPower = 0, pendingDemand = 0, plants = 0, oils = 0, superweapons = 0, disabledSuper = 0;
+		Int ground = 0, groundValue = 0, raptors = 0, armed = 0, full = 0, airborne = 0, ammo = 0;
+		Real healthyValue = 0.0f, x = 0.0f, y = 0.0f;
+		std::vector<const Object *> centers, sources;
+		static const NameKeyType warehouseKey = NAMEKEY("SupplyWarehouseDockUpdate");
+		static const NameKeyType centerKey = NAMEKEY("SupplyCenterDockUpdate");
+		for (const Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+		{
+			if (o->isEffectivelyDead()) continue;
+			if (o->isKindOf(KINDOF_SUPPLY_SOURCE) && o->findUpdateModule(warehouseKey)) sources.push_back(o);
+			if (o->getControllingPlayer() != m_player || o->isContained()) continue;
+			const ThingTemplate *type = o->getTemplate();
+			if (o->isKindOf(KINDOF_STRUCTURE))
+			{
+				const Int power = type->getEnergyProduction();
+				if (o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+				{
+					if (power > 0) pendingPower += power;
+					else pendingDemand -= power;
+					continue;
+				}
+				if (power > 0) ++plants;
+				if (type->getName() == "TechOilDerrick") ++oils;
+				if (o->isKindOf(KINDOF_FS_SUPERWEAPON)) { ++superweapons; if (o->isDisabled()) ++disabledSuper; }
+				if (o->findUpdateModule(centerKey)) centers.push_back(o);
+			}
+			else if (o->isKindOf(KINDOF_AIRCRAFT) && strstr(type->getName().str(), "JetRaptor"))
+			{
+				++raptors;
+				if (o->isSignificantlyAboveTerrain()) ++airborne;
+				if (const Weapon *w = o->getCurrentWeapon())
+				{
+					const Int remaining = w->getRemainingAmmo();
+					ammo += remaining;
+					if (remaining > 0) ++armed;
+					if (remaining > 0 && remaining >= w->getClipSize()) ++full;
+				}
+			}
+			else if (!o->isKindOf(KINDOF_AIRCRAFT) && !o->isKindOf(KINDOF_PROJECTILE) && maverickCombatPower(o) > 0.0f && maverickGroundReach(o) > 0.0f)
+			{
+				++ground;
+				const Real value = maverickCombatPower(o);
+				groundValue += Int(value);
+				const auto *body = o->getBodyModule();
+				healthyValue += body && body->getMaxHealth() > 0 ? value * min(1.0f, max(0.0f, body->getHealth() / body->getMaxHealth())) : value;
+				x += o->getPosition()->x; y += o->getPosition()->y;
+			}
+		}
+		const UnsignedInt now = TheGameLogic->getFrame();
+		const Int me = m_player->getPlayerIndex();
+		printf("GX_POWER %u %d %d %d %d %d %d %d\n", now, me, pendingPower, pendingDemand, plants, superweapons, disabledSuper, oils);
+		printf("GX_FORCE %u %d %d %d %.0f %.1f %.1f\n", now, me, ground, groundValue, healthyValue,
+		       ground ? x / ground : 0.0f, ground ? y / ground : 0.0f);
+		printf("GX_AIR_STATE %u %d %d %d %d %d %d\n", now, me, raptors, armed, full, airborne, ammo);
+		for (const Object *center : centers)
+		{
+			const Object *nearest = nullptr;
+			Real distance = 0.0f;
+			Int boxes = 0, closestBoxes = 0;
+			for (const Object *source : sources)
+			{
+				const auto *warehouse = static_cast<const SupplyWarehouseDockUpdate *>(source->findUpdateModule(warehouseKey));
+				const Real d = wingDist(*center->getPosition(), *source->getPosition());
+				const Real radius = SUPPLY_CENTER_CLOSE_DIST + source->getGeometryInfo().getBoundingCircleRadius() +
+				    center->getGeometryInfo().getBoundingCircleRadius();
+				if (d <= sqr(radius)) boxes += warehouse->getBoxesStored();
+				if (!nearest || d < distance) { nearest = source; distance = d; closestBoxes = warehouse->getBoxesStored(); }
+			}
+			printf("GX_STOCK %u %d %d %d %d %d %.1f\n", now, me, int(center->getID()),
+			       nearest ? int(nearest->getID()) : -1, closestBoxes, boxes, nearest ? WWMath::Sqrtf(distance) : -1.0f);
+		}
+	}
+	const Bool earlyRaid = TheGameLogic->followsAIRules(AI_RULES_FAST_RAID_CREWS) && isMaverickAI() && !noRushMatch && TheGameLogic->getFrame() < 180u * LOGICFRAMES_PER_SECOND;
+	if (earlyRaid) doTechnicalRaids(); // Dedicated passengers before generic production.
 	if (isRushAI() && !noRushMatch && !stalled && m_wingRole!=WingPocket)
 		doRushOpening();
 
@@ -3563,9 +3661,10 @@ void AIPlayer::update()
 		trainHijacker();
 		doBattlePlans();
 		doBattleBuses();
-		doTechnicalRaids();
+		if (!earlyRaid) doTechnicalRaids();
 		doSalvage();
 		fixUnreachableGoals();
+		doTechnicalSafety();
 		if (m_player->getSide().startsWith("GLA"))
 		{
 			doScudTunnels();
@@ -3874,7 +3973,7 @@ void AIPlayer::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 6;
+	XferVersion currentVersion = 16;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -4126,7 +4225,75 @@ void AIPlayer::xfer( Xfer *xfer )
 			xfer->xferCoord3D(&memory.pos);
 			xfer->xferUnsignedInt(&memory.until);
 		}
-
+	if (version >= 7)
+	{
+		xfer->xferCoord3D(&m_massStrikePos);
+		xfer->xferUnsignedInt(&m_massStrikeFrame);
+		xfer->xferReal(&m_massStrikeRadius);
+	}
+	if (version >= 8)
+	{
+		xfer->xferCoord3D(&m_wingRally);
+		xfer->xferUnsignedInt(&m_wingRallyUntil);
+		xfer->xferCoord3D(&m_busterStage);
+		xfer->xferUnsignedInt(&m_busterLaunch);
+	}
+	if (version >= 9)
+	{
+		xfer->xferObjectID(&m_busterReserveJet);
+		xfer->xferObjectID(&m_busterReserveTarget);
+		xfer->xferObjectID(&m_busterReserveLead);
+		xfer->xferUnsignedInt(&m_busterReserveUntil);
+	}
+	if (version >= 10)
+	{
+		xfer->xferObjectID(&m_demoRaidRide);
+		xfer->xferObjectID(&m_demoRaidTarget);
+		for (ObjectID &id : m_demoRaidCrew) xfer->xferObjectID(&id);
+		xfer->xferCoord3D(&m_demoRaidDrop);
+		xfer->xferCoord3D(&m_demoRaidExit);
+		xfer->xferUnsignedInt(&m_demoRaidStart);
+		xfer->xferBool(&m_demoRaidReleased);
+	}
+	if (version >= 11)
+	{
+		xfer->xferObjectID(&m_raidMusterRide);
+		xfer->xferInt(&m_raidMusterAboard);
+		xfer->xferUnsignedInt(&m_raidMusterProgress);
+		xfer->xferUnsignedInt(&m_raidMusterMovingUntil);
+	}
+	if (version >= 12)
+	{
+		xfer->xferObjectID(&m_raidAbortRide);
+		xfer->xferUnsignedInt(&m_raidAbortUntil);
+	}
+	if (version >= 13) xfer->xferObjectID(&m_earlyFootHijacker);
+	if (version >= 14)
+	{
+		xfer->xferUnsignedInt(&m_earlyFootOrderFrame);
+		xfer->xferUnsignedInt(&m_earlyFootProgressFrame);
+		xfer->xferCoord3D(&m_earlyFootGoal);
+		xfer->xferCoord3D(&m_earlyFootProgressPos);
+	}
+	if (version >= 15)
+	{
+		xfer->xferObjectID(&m_compactRaidRide);
+		for (Int i=0;i<8;++i)
+		{
+			xfer->xferObjectID(&m_techSafetyID[i]);
+			xfer->xferUnsignedInt(&m_techSafetyUntil[i]);
+		}
+	}
+	if (version >= 16)
+	{
+		xfer->xferObjectID(&m_earlyFootAmbushSupply);
+		xfer->xferUnsignedInt(&m_earlyFootAmbushUntil);
+		xfer->xferCoord3D(&m_earlyFootAmbushPoint);
+		xfer->xferObjectID(&m_demoContinueRide);
+		xfer->xferObjectID(&m_demoPreviousTarget);
+		for (ObjectID &id : m_demoPreviousCrew) xfer->xferObjectID(&id);
+		xfer->xferUnsignedInt(&m_demoPreviousUntil);
+	}
 }
 
 // ------------------------------------------------------------------------------------------------

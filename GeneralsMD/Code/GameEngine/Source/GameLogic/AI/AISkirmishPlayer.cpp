@@ -155,6 +155,35 @@ void AISkirmishPlayer::processBaseBuilding()
 		BuildListInfo	*powerInfo = nullptr;
 		Bool isUnderPowered = !m_player->getEnergy()->hasSufficientPower();
 		Bool powerUnderConstruction = false;
+		// GeneralsX @feature Codex 21/12/2026 Predict the deficit before starting new powered buildings.
+		const Bool forecastPower = TheGameLogic->followsAIRules(AI_RULES_SMART_SORTIES) && !isOpening &&
+		    !TheGameLogic->isInSinglePlayerGame();
+		Int pendingProduction = 0, pendingConsumption = 0, reserve = 0, powerCount = 0;
+		if (forecastPower)
+		{
+			for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+			{
+				if (o->getControllingPlayer() != m_player || o->isEffectivelyDead() || !o->isKindOf(KINDOF_STRUCTURE))
+					continue;
+				const Int energy = o->getTemplate()->getEnergyProduction();
+				if (energy > 0)
+				{
+					++powerCount;
+					if (m_player->getMoney()->countMoney() >= 5000 && m_player->getEnergy()->getConsumption() >= 10)
+						reserve = max(reserve, energy + o->getTemplate()->getEnergyBonus());
+				}
+				if (o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+				{
+					if (energy > 0) pendingProduction += energy;
+					else pendingConsumption -= energy;
+				}
+			}
+			const Int projected = m_player->getEnergy()->getProduction() + pendingProduction -
+			    m_player->getEnergy()->getConsumption() - pendingConsumption;
+			if (powerCount && projected < reserve && !pendingProduction)
+				queueRushStructure(KINDOF_FS_POWER, powerCount + 1);
+			isUnderPowered = isUnderPowered || (powerCount && projected < reserve);
+		}
 		// GeneralsX @tweak Bluejanis 16/12/2026 The scripts want barracks first, but the supply center has to wait for the first power plant.
 		const Bool needsFirstPowerPlant = !TheGameLogic->isInSinglePlayerGame() &&
 			m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_POWER), KINDOFMASK_NONE) == 0;
@@ -302,6 +331,20 @@ void AISkirmishPlayer::processBaseBuilding()
 				}
 			}
 		}
+		if (forecastPower && bldgPlan && bldgPlan->getEnergyProduction() < 0 && (powerCount || !m_player->getSide().startsWith("GLA")))
+		{
+			const Int projected = m_player->getEnergy()->getProduction() + pendingProduction -
+			    m_player->getEnergy()->getConsumption() - pendingConsumption + bldgPlan->getEnergyProduction();
+			if (projected < 0)
+			{
+				if (!pendingProduction && !powerPlan)
+					queueRushStructure(KINDOF_FS_POWER, powerCount + 1);
+				// Allow a producer now; do not start additional consumers until their power is accounted for.
+				bldgPlan = powerPlan;
+				bldgInfo = powerInfo;
+				if (pendingProduction) { bldgPlan = nullptr; bldgInfo = nullptr; }
+			}
+		}
 		if (powerInfo && powerPlan && !powerPlan->isEquivalentTo(bldgPlan)) {
 			const Bool isCommandCenterFirst = needsFirstPowerPlant && bldgPlan && bldgPlan->isKindOf(KINDOF_COMMANDCENTER);
 			if (!powerUnderConstruction && !isCommandCenterFirst) {
@@ -387,6 +430,15 @@ void AISkirmishPlayer::onUnitProduced( Object *factory, Object *unit )
  */
 Bool AISkirmishPlayer::startTraining( WorkOrder *order, Bool busyOK, AsciiString teamName)
 {
+	// Give the first opening Hijacker the first available barracks slot.
+	// Do not delay economy, vehicles, or infantry beyond the short window.
+	if (TheGameLogic->followsAIRules(AI_RULES_WALK_HIJACK_PRIORITY) &&
+	    TheGameLogic->getFrame()<65u*LOGICFRAMES_PER_SECOND && m_earlyFootOrderFrame==0 &&
+	    m_earlyFootHijacker==INVALID_ID && useWalkingHijack() &&
+	    order->m_thing && order->m_thing->isKindOf(KINDOF_INFANTRY) &&
+	    !order->m_thing->isKindOf(KINDOF_DOZER) &&
+	    !strstr(order->m_thing->getName().str(),"InfantryHijacker"))
+		return FALSE;
 	if (enoughWingAA(order->m_thing) || unwantedUnit(order->m_thing))
 	{
 		order->m_numRequired = order->m_numCompleted;

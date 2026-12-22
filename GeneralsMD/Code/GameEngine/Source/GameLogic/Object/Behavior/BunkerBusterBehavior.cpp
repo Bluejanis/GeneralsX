@@ -36,8 +36,10 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/AIPlayer.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"
+#include <vector>
 
 #include "GameClient/TerrainVisual.h"//Seismic simulations!
 
@@ -208,6 +210,16 @@ void BunkerBusterBehavior::bustTheBunker()
     ContainModuleInterface *contain = target->getContain();
     if ( contain && contain->isBustable() ) // Was that object something that bunkerbusters bust?
     {
+      // Diagnostics only: distinguish empty tunnels from populated ones, and
+      // record the actual survivors of the ejection for escort-hit attribution.
+      std::vector<ObjectID> occupants;
+      const Bool traceCargo = TheGlobalData->m_aiTraceDamage && TheGameLogic->followsAIRules(AI_RULES_FORWARD_STAGING);
+      const Bool recover = TheGameLogic->followsAIRules(AI_RULES_BUSTER_RECOVERY);
+      if (traceCargo || recover)
+      {
+        if (const auto *items = contain->getContainedItemsList())
+          for (Object *unit : *items) occupants.push_back(unit->getID());
+      }
 
       if ( modData->m_occupantDamageWeaponTemplate )
       {
@@ -221,6 +233,38 @@ void BunkerBusterBehavior::bustTheBunker()
       }
       else
         contain->killAllContained();
+
+      if (traceCargo || recover)
+      {
+        const auto *projectile = getObject()->getProjectileUpdateInterface();
+        const Int attacker = getObject()->getControllingPlayer()->getPlayerIndex();
+        const Int launcher = projectile ? int(projectile->projectileGetLauncherID()) : -1;
+        std::vector<ObjectID> survivors;
+        for (ObjectID id : occupants)
+          if (Object *unit = TheGameLogic->findObjectByID(id))
+            if (!unit->isEffectivelyDead() && !unit->isContained())
+            {
+              survivors.push_back(id);
+              if (traceCargo)
+                printf("GX_BUSTER_EJECTED %u %d %d %d %d\n", TheGameLogic->getFrame(), attacker,
+                       int(target->getID()), launcher, int(id));
+            }
+        if (traceCargo)
+          printf("GX_BUSTER_CARGO %u %d %d %d %d %d\n", TheGameLogic->getFrame(), attacker,
+                 int(target->getID()), launcher, int(occupants.size()), Int(survivors.size()));
+        if (recover && (!survivors.empty() || (TheGameLogic->followsAIRules(AI_RULES_BUSTER_RESERVE) && !TheGameLogic->followsAIRules(AI_RULES_FAST_RAID_CREWS))))
+          if (AIPlayer *controller = getObject()->getControllingPlayer()->getComputerController())
+            controller->followBunkerBusterSurvivors(target->getID(), projectile ? projectile->projectileGetLauncherID() : INVALID_ID,
+                                                 survivors.data(), Int(survivors.size()));
+      }
+
+      // GeneralsX @feature Codex 21/12/2026 Synchronize the wing to actual bunker-buster contact.
+      if (TheGameLogic->followsAIRules(AI_RULES_SMART_SORTIES))
+      {
+        const auto *projectile = getObject()->getProjectileUpdateInterface();
+        if (AIPlayer *controller = getObject()->getControllingPlayer()->getComputerController())
+          controller->noteBunkerBusterImpact(target->getID(), projectile ? projectile->projectileGetLauncherID() : INVALID_ID);
+      }
 
 
 

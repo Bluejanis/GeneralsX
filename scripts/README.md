@@ -61,6 +61,12 @@ Utilities for large-scale code refactoring and fixes:
 
 ### `qa/` - Quality Assurance & Testing
 
+- `check_ai_names.py` - Validate AI unit, structure and upgrade identifiers against installed Zero Hour game data (`--asset-path`).
+- `analyze_ai_match.py` - Summarize AI trace logs, unit losses, build costs and tactical events.
+- `run_ai_1v1.py` - Prepare or run deterministic AI-versus-AI replay test cases; fixtures are under `qa/bench/1v1/` and `qa/bench/tournament-island/` (adjacent/opposite starts).
+- `run_ai_suite.py` - Sequential Zero Hour replay regression and paired-rule AI-only tests; saves compact reports, JSON metrics, replay hashes and raw evidence.
+- `ai_trace_report.py` - Stream GX traces into focused comparisons (including occupied Buster hits, bus crew/muster, and raid route rejection); compare equal horizons with `--to-minute` and query evidence by player, object, event and game time. See [AI playtest workflow](../docs/WORKDIR/support/AI_PLAYTEST_WORKFLOW.md).
+
 #### `qa/smoke/` - Smoke Tests
 - `docker-smoke-test-zh.sh` - Quick startup validation (expects crash, checks init output)
 - `run-bundled-game.sh` - Test bundled binary after deployment
@@ -278,3 +284,13 @@ docker rmi generalsx/linux-builder:latest generalsx/mingw-builder:latest
 - **Phase 1 Details**: See [docs/WORKDIR/phases/PHASE01_IMPLEMENTATION_PLAN.md](../docs/WORKDIR/phases/PHASE01_IMPLEMENTATION_PLAN.md)
 - **Docker Workflow**: See [docs/WORKDIR/support/DOCKER_WORKFLOW.md](../docs/WORKDIR/support/DOCKER_WORKFLOW.md)
 - **Instructions**: See [.github/instructions/scripts.instructions.md](../.github/instructions/scripts.instructions.md)
+
+
+### Focused Zero Hour AI scenarios
+
+`scripts/qa/run_ai_focused.py` runs 90-case Bunker Buster timing sweeps
+(`buster`, `buster-split`, `buster-confirm`, `buster-adaptive`, `buster-preferred-stage`) or an actual
+pilot-kill/recrew Battle Bus scenario (`bus`). It uses a fresh output
+directory and writes compact machine-readable results, summary, and raw traces.
+See [AI playtest workflow](../docs/WORKDIR/support/AI_PLAYTEST_WORKFLOW.md)
+for local commands, replay-rule isolation, and interpretation.

@@ -25,6 +25,24 @@
 
 using namespace MaverickAI;
 
+// GeneralsX @bugfix Codex 21/12/2026 Keep capture assignments across approach, turning and preparation.
+ObjectID MaverickAI::activeCaptureTarget(const Object *unit)
+{
+	if (!unit) return INVALID_ID;
+	const auto *ability = unit->findSpecialAbilityUpdate(SPECIAL_INFANTRY_CAPTURE_BUILDING);
+	return ability ? ability->getActiveTargetID() : INVALID_ID;
+}
+
+Bool MaverickAI::captureTargetClaimed(const Object *target, const Object *except, const Player *player)
+{
+	if (!target) return FALSE;
+	for (Object *unit = TheGameLogic->getFirstObject(); unit; unit = unit->getNextObject())
+		if (unit != except && unit->getControllingPlayer() == player && !unit->isEffectivelyDead() &&
+		    activeCaptureTarget(unit) == target->getID())
+			return TRUE;
+	return FALSE;
+}
+
 
 Real MaverickAI::wingDist(const Coord3D &a, const Coord3D &b)
 {
@@ -592,5 +610,33 @@ void MaverickAI::maverickBuildCombatAllies( const Player *player, std::vector<Ma
 				}
 			}
 		}
+	}
+}
+
+
+// GeneralsX @feature Codex 20/12/2026 Compare surviving combat strength, not original squad sizes.
+// Cost is a coarse strength estimate, scaled by remaining health; exclude pure anti-air units.
+void MaverickAI::localGroundPower(const Player *player, const Coord3D &pos, Real range, Real *friendly, Real *enemy)
+{
+	*friendly = *enemy = 0.0f;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (o->isEffectivelyDead() || o->isContained() || o->isKindOf(KINDOF_AIRCRAFT) ||
+		    o->isKindOf(KINDOF_PROJECTILE) || !o->isKindOf(KINDOF_CAN_ATTACK) ||
+		    wingDist(*o->getPosition(), pos) > sqr(range) || maverickGroundReach(o) <= 0.0f)
+			continue;
+		const Player *owner = o->getControllingPlayer();
+		const Bool ownSide = owner == player || player->getRelationship(o->getTeam()) == ALLIES;
+		if (!owner || (!ownSide && (player->getRelationship(o->getTeam()) != ENEMIES ||
+		    !maverickKnowsAbout(o, player->getPlayerIndex()))))
+			continue;
+		const BodyModuleInterface *body = o->getBodyModule();
+		const Real hp = body && body->getMaxHealth() > 0.0f ?
+		    max(0.0f, min(1.0f, WWMath::Div_Safe(body->getHealth(), body->getMaxHealth(), 0.0f))) : 1.0f;
+		const Real value = Real(o->getTemplate()->calcCostToBuild(owner)) * hp;
+		if (ownSide)
+			*friendly += value;
+		else
+			*enemy += value;
 	}
 }

@@ -1087,6 +1087,12 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 		Player *owningPlayer = sourceObj->getControllingPlayer(); //Need to know so missiles don't collide with firer
 		Object *projectile = TheThingFactory->newObject( getProjectileTemplate(), owningPlayer->getDefaultTeam() );
 		projectile->setProducer(sourceObj);
+		// GeneralsX @feature Codex 21/12/2026 Stable projectile IDs join launches, impacts and interceptions.
+		if (TheGlobalData->m_aiTraceDamage)
+			printf("GX_PROJECTILE %u %d %d %d %d %s %s %.1f %.1f\n", TheGameLogic->getFrame(),
+			       owningPlayer->getPlayerIndex(), int(sourceObj->getID()), int(projectile->getID()),
+			       victimObj ? int(victimObj->getID()) : -1, getName().str(), projectile->getTemplate()->getName().str(),
+			       projectileDestination.x, projectileDestination.y);
 
 		//If the player has battle plans (America Strategy Center), then apply those bonuses
 		//to this object if applicable. Internally it validates certain kinds of objects.
@@ -1556,6 +1562,11 @@ void WeaponTemplate::dealDamageInternal(ObjectID sourceID, ObjectID victimID, co
 			}
 
 			curVictim->attemptDamage(&damageInfo);
+			if (TheGlobalData->m_aiTraceDamage && source && source->isKindOf(KINDOF_PROJECTILE))
+				printf("GX_HIT %u %d %d %d %d %.3f %.3f %d\n", TheGameLogic->getFrame(),
+				       source->getControllingPlayer() ? source->getControllingPlayer()->getPlayerIndex() : -1,
+				       int(source->getID()), int(damageInfo.in.m_sourceID), int(curVictim->getID()),
+				       damageInfo.in.m_amount, damageInfo.out.m_actualDamageClipped, int(damageInfo.out.m_noEffect));
 			//DEBUG_ASSERTLOG(damageInfo.out.m_noEffect, ("WeaponTemplate::dealDamageInternal: dealt to %s %08lx: attempted %f, actual %f (%f)",
 			//	curVictim->getTemplate()->getName().str(),curVictim,
 			//	damageInfo.in.m_amount, damageInfo.out.m_actualDamageDealt, damageInfo.out.m_actualDamageClipped));
@@ -1591,6 +1602,15 @@ WeaponStore::~WeaponStore()
 //-------------------------------------------------------------------------------------------------
 void WeaponStore::handleProjectileDetonation(const WeaponTemplate* wt, const Object *source, const Coord3D* pos, WeaponBonusConditionFlags extraBonusFlags, Bool inflictDamage )
 {
+	// GeneralsX @feature Codex 21/12/2026 An impact can detonate harmlessly; subsequent GX_HIT records confirm damage.
+	if (TheGlobalData->m_aiTraceDamage && source && pos)
+	{
+		const auto *projectile = source->getProjectileUpdateInterface();
+		printf("GX_IMPACT %u %d %d %d %s %.1f %.1f %.1f %d\n", TheGameLogic->getFrame(),
+		       source->getControllingPlayer() ? source->getControllingPlayer()->getPlayerIndex() : -1,
+		       int(source->getID()), projectile ? int(projectile->projectileGetLauncherID()) : -1,
+		       wt ? wt->getName().str() : "-", pos->x, pos->y, pos->z, int(inflictDamage));
+	}
 	Weapon* w = allocateNewWeapon(wt, PRIMARY_WEAPON);
 	w->loadAmmoNow(source);
 	w->fireProjectileDetonationWeapon( source, pos, extraBonusFlags, inflictDamage );

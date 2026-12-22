@@ -843,6 +843,7 @@ set(GAMEENGINE_SRC
     Source/GameLogic/AI/AIPlayerMassStrike.cpp
     Source/GameLogic/AI/AIPlayerOil.cpp
     Source/GameLogic/AI/AIPlayerRaptorSorties.cpp
+    Source/GameLogic/AI/AIPlayerRaptorTargeting.cpp
     Source/GameLogic/AI/AIPlayerRetreats.cpp
     Source/GameLogic/AI/AIPlayerRush.cpp
     Source/GameLogic/AI/AIPlayerScouting.cpp
@@ -855,6 +856,7 @@ set(GAMEENGINE_SRC
     Source/GameLogic/AI/AIPlayerSafeRoutes.cpp
     Source/GameLogic/AI/AIPlayerTechnicalRaids.cpp
     Source/GameLogic/AI/AIPlayerBattleBus.cpp
+    Source/GameLogic/AI/AIPlayerFocusedScenario.cpp
     Source/GameLogic/AI/AIPlayerBattlePlans.cpp
     Source/GameLogic/AI/AIPlayerForeignTech.cpp
     Source/GameLogic/AI/AIPlayerUnitTraits.cpp

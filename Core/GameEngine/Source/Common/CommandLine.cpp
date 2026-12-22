@@ -793,6 +793,14 @@ Int parseAITrace(char *args[], int num)
 	return 1;
 }
 
+// GeneralsX @feature Codex 21/12/2026 Detailed combat traces are separate from ordinary AI decisions.
+Int parseAITraceDamage(char *args[], int num)
+{
+	TheWritableGlobalData->m_aiTrace = TRUE;
+	TheWritableGlobalData->m_aiTraceDamage = TRUE;
+	return 1;
+}
+
 Int parseSyncTestSave(char *args[], int num)
 {
 	if (num > 2)
@@ -1344,6 +1352,7 @@ static CommandLineParam paramsForEngineInit[] =
 
 	// -aiTrace: print AI decisions and deaths as GX_ lines, for scripts/qa/ai_match.py.
 	{ "-aiTrace", parseAITrace },
+	{ "-aiTraceDamage", parseAITraceDamage },
 #endif
 
 	// TheSuperHackers @feature bobtista 08/08/2026 Play a replay file from the command line.

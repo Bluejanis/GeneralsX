@@ -101,6 +101,14 @@ void AIPlayer::manEmptyVehicles()
 				others += it.cur() != v && !it.cur()->isEffectivelyDead();
 			if (others)
 				continue;
+			// GeneralsX @tweak Codex 20/12/2026 Preserve a successful attack by a surviving captured vehicle.
+			if (TheGameLogic->followsAIRules(AI_RULES_SMART_SORTIES) && v->getAI()->getCurrentVictim())
+			{
+				Real ours, theirs;
+				localGroundPower(m_player, *v->getPosition(), 500.0f, &ours, &theirs);
+				if (theirs <= ours)
+					continue;
+			}
 			v->setTeam(m_player->getDefaultTeam());
 			v->getAI()->aiIdle(CMD_FROM_AI);
 			if (TheGlobalData->m_aiTrace)
@@ -110,8 +118,17 @@ void AIPlayer::manEmptyVehicles()
 	{
 		// Drones of a dead owner count as unmanned too, but nobody can crew them.
 		if (v->isEffectivelyDead() || !v->isKindOf(KINDOF_VEHICLE) || v->isKindOf(KINDOF_DRONE) ||
-		    !v->isDisabledByType(DISABLED_UNMANNED) || !maverickKnowsAbout(v, me) || armedValueNear(*v->getPosition(), 300.0f, FALSE) > 0)
+		    !v->isDisabledByType(DISABLED_UNMANNED) || !maverickKnowsAbout(v, me))
 			continue;
+		const Bool recoverBus = TheGameLogic->followsAIRules(AI_RULES_FAST_RAID_CREWS) &&
+		    m_player->getSide().startsWith("GLA") && strstr(v->getTemplate()->getName().str(), "BattleBus");
+		if (recoverBus)
+		{
+			Real ours, theirs;
+			localGroundPower(m_player, *v->getPosition(), 400.0f, &ours, &theirs);
+			if (ours < theirs * 1.25f) continue;
+		}
+		else if (armedValueNear(*v->getPosition(), 300.0f, FALSE) > 0) continue;
 		Bool claimed = FALSE;
 		Object *crew = nullptr;
 		Real nearest = sqr(600.0f);
@@ -126,7 +143,7 @@ void AIPlayer::manEmptyVehicles()
 				break;
 			}
 			// Heroes, capturers and thieves have their own jobs.
-			if (!o->getAI()->isIdle() || o->isKindOf(KINDOF_HERO) || o->isKindOf(KINDOF_REJECT_UNMANNED) || o->getID() == m_capturerID ||
+			if ((!o->getAI()->isIdle() && !(recoverBus && wingDist(*o->getPosition(), *v->getPosition()) < sqr(250.0f))) || o->isKindOf(KINDOF_HERO) || o->isKindOf(KINDOF_REJECT_UNMANNED) || o->getID() == m_capturerID ||
 			    o->getID() == m_hijackerID || isOilCapturer(o->getID()) || o->testStatus(OBJECT_STATUS_IS_USING_ABILITY))
 				continue;
 			const Real d = wingDist(*o->getPosition(), *v->getPosition());
@@ -155,7 +172,22 @@ void AIPlayer::doForeignTech()
 	const Int cash = m_player->getMoney()->countMoney();
 	// GLA has no power at all and builds at half speed; others only care once they run short.
 	const Energy *energy = m_player->getEnergy();
-	const Bool wantPower = energy->getProduction() <= energy->getConsumption();
+	const Bool forecast = TheGameLogic->followsAIRules(AI_RULES_SMART_SORTIES);
+	Int pendingPower = 0, pendingDemand = 0, reserve = 0;
+	if (forecast)
+		for (Object *site = TheGameLogic->getFirstObject(); site; site = site->getNextObject())
+		{
+			if (site->getControllingPlayer() != m_player || site->isEffectivelyDead() || !site->isKindOf(KINDOF_STRUCTURE)) continue;
+			const Int power = site->getTemplate()->getEnergyProduction();
+			if (site->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+			{
+				if (power > 0) pendingPower += power;
+				else pendingDemand -= power;
+			}
+			if (power > 0 && cash >= 5000 && energy->getConsumption() >= 10)
+				reserve = max(reserve, power + site->getTemplate()->getEnergyBonus());
+		}
+	auto projectedPower = [&]() { return energy->getProduction() + pendingPower - energy->getConsumption() - pendingDemand; };
 
 	// Janis: the foreign worker only puts the sites down, which takes money and a moment, and moves on;
 	// our own workers at home finish them (any worker of ours may finish another army's building).
@@ -233,7 +265,13 @@ void AIPlayer::doForeignTech()
 				const Bool later = s->calcCostToBuild(m_player) + 2500 <= cash;
 				// The Air Force Supply Center is also a power plant: count it as supply.
 				const Bool supply = s->isKindOf(KINDOF_FS_SUPPLY_CENTER) || s->isKindOf(KINDOF_CASH_GENERATOR);
-				const Int rank = own ? 0 :
+				const Bool wantPower = forecast ? projectedPower() <= 0 || projectedPower() < reserve :
+				    energy->getProduction() <= energy->getConsumption();
+				// Captured builders may replenish an existing power plant type, not just unlock it once.
+				const Int p = s->getEnergyProduction();
+				if (forecast && p < 0 && projectedPower() + p < 0) continue;
+				const Bool morePower = forecast && p > 0 && !supply && wantPower && !pendingPower;
+				const Int rank = morePower ? 11 : own ? 0 :
 				    s->isKindOf(KINDOF_FS_POWER) && !supply && wantPower ? 8 :
 				    s->isKindOf(KINDOF_FS_WARFACTORY) ? 7 :
 				    s->isKindOf(KINDOF_FS_STRATEGY_CENTER) || s->isKindOf(KINDOF_FS_TECHNOLOGY) ? 6 :
@@ -261,6 +299,12 @@ void AIPlayer::doForeignTech()
 				if (TheGlobalData->m_aiTrace)
 					printf("GX_FOREIGN_BUILD %u %d %d %s\n", now, me, int(o->getID()), best->getName().str());
 				m_strategy = "Foreign tech";
+				if (forecast)
+				{
+					const Int p = best->getEnergyProduction();
+					if (p > 0) pendingPower += p;
+					else pendingDemand -= p;
+				}
 				++unfinished;
 			}
 			continue;
@@ -322,6 +366,26 @@ void AIPlayer::doForeignTech()
 
 // GeneralsX @feature ClaudeCode 19/12/2026 Janis: GLA steals dozers with a Hijacker from the barracks, easier
 // than with Jarmen Kell. One at a time, once an enemy dozer is known; doHijack sends it.
+Bool AIPlayer::useWalkingHijack() const
+{
+	if (!TheGameLogic->followsAIRules(AI_RULES_WALK_HIJACK) || m_player->getSide()!="GLAStealthGeneral" ||
+	    gameOpening()!=OPENING_HIJACK_RUSH || !soleEnemyHasDozers()) return FALSE;
+	if (!TheGameLogic->followsAIRules(AI_RULES_RAID_PROFILE))
+		return !TheGameLogic->followsAIRules(AI_RULES_TEST_TRANSPORT_SAFETY);
+	// Nearby enemies can be reached before the opportunity disappears.
+	// Longer starts still use a properly supported Technical.
+	for (Int i=0;i<ThePlayerList->getPlayerCount();++i)
+	{
+		Player *p=ThePlayerList->getNthPlayer(i);
+		Coord3D start;
+		if (p && p!=m_player && p->isPlayableSide() && p->isPlayerActive() &&
+		    m_player->getRelationship(p->getDefaultTeam())==ENEMIES &&
+		    maverickStartPositionLoc(p->getMpStartIndex(),&start))
+			return wingDist(start,m_baseCenter)<sqr(2200.0f);
+	}
+	return FALSE;
+}
+
 void AIPlayer::trainHijacker()
 {
 	if (!TheGameLogic->followsAIRules(AI_RULES_HIJACK_DOZERS) || !m_baseCenterSet || !m_player->getSide().startsWith("GLA"))
@@ -332,6 +396,7 @@ void AIPlayer::trainHijacker()
 	// alone a hijacker is trained early and waits outside its base. Tested: in 1v1 it cost the AI far fewer command centers;
 	// in team games the early 400 rarely found a dozer, so there it still waits until one has been seen.
 	const Bool early = soleEnemyHasDozers();
+	if (useWalkingHijack() && now<180u*second) return; // the dedicated opening owns this order
 	if (now < (early ? 90u : 240u) * second || (now + 23 * m_player->getPlayerIndex()) % (15 * second) != 0 ||
 	    m_player->getMoney()->countMoney() < (early ? 600 : 1200))
 		return;

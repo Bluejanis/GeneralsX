@@ -28,7 +28,8 @@
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
-#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include "PreRTS.h"
+#include "Common/Player.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/BitFlagsIO.h"
 #include "Common/RandomValue.h"
@@ -218,6 +219,12 @@ void PointDefenseLaserUpdate::fireWhenReady()
 			{
 				Weapon* w = TheWeaponStore->allocateNewWeapon( wt, TERTIARY_WEAPON );
 				w->loadAmmoNow( getObject() );
+				// GeneralsX @feature Codex 21/12/2026 Separate point-defense shots from successful interceptions.
+				if (TheGlobalData->m_aiTraceDamage)
+					printf("GX_PDL %u %d %d %d %s %s\n", TheGameLogic->getFrame(),
+					       getObject()->getControllingPlayer() ? getObject()->getControllingPlayer()->getPlayerIndex() : -1,
+					       int(getObject()->getID()), int(target->getID()), getObject()->getTemplate()->getName().str(),
+					       target->getTemplate()->getName().str());
 				w->fireWeapon( getObject(), target );
 				deleteInstance(w);
 

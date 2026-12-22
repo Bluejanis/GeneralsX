@@ -109,7 +109,30 @@ static OffensivePlan planOffensive(Player *player, UnsignedInt now)
 	const UnsignedInt phase = now < first ? 0 : (now - first) % interval;
 	plan.staging = now < first ? first - now <= 15u * second : phase >= interval - 15u * second;
 	plan.launch = now >= first && phase < 10u * second;
-	if (!plan.launch && !plan.staging)
+	// GeneralsX @feature Codex 21/12/2026 Reassess an exposed lane instead of fixating on the same shared target.
+	const Bool adaptiveAxes = TheGameLogic->followsAIRules(AI_RULES_SMART_SORTIES) && now >= max(first, 360u * second);
+	Coord3D axis = center;
+	Object *front = nullptr;
+	Real force = 0.0f;
+	if (adaptiveAxes)
+	{
+		maverickStartPositionLoc(player->getMpStartIndex(), &axis);
+		Coord3D sum{};
+		Int units = 0;
+		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+		{
+			if (o->getControllingPlayer() != player || o->isEffectivelyDead() || o->isContained() ||
+			    !o->getAI() || o->isKindOf(KINDOF_STRUCTURE) || o->isKindOf(KINDOF_AIRCRAFT) ||
+			    maverickCombatPower(o) <= 0.0f || maverickGroundReach(o) <= 0.0f) continue;
+			const BodyModuleInterface *body = o->getBodyModule();
+			const Real hp = body && body->getMaxHealth() > 0 ? min(1.0f, max(0.0f, body->getHealth() / body->getMaxHealth())) : 1.0f;
+			force += maverickCombatPower(o) * hp;
+			sum.x += o->getPosition()->x; sum.y += o->getPosition()->y; ++units;
+			if (!front && o->isKindOf(KINDOF_VEHICLE)) front = o;
+		}
+		if (units >= 6) { axis.x = (axis.x + sum.x / units) * 0.5f; axis.y = (axis.y + sum.y / units) * 0.5f; }
+	}
+	if (!plan.launch && !plan.staging && !(adaptiveAxes && force >= 6500.0f))
 		return plan;
 
 	// Defended approaches cost more. Group scouts only share targets their side has actually seen.
@@ -150,7 +173,21 @@ static OffensivePlan planOffensive(Player *player, UnsignedInt now)
 		if (TheGameLogic->followsAIRules(AI_RULES_SIEGE_FOCUS) && target->isKindOf(KINDOF_STRUCTURE) &&
 			maverickSiegeValue(target) == 90)
 			value = 1400.0f;
-		value -= WWMath::Sqrtf(sqr(p.x - center.x) + sqr(p.y - center.y)) * 0.35f;
+		value -= WWMath::Sqrtf(wingDist(p, adaptiveAxes ? axis : center)) * (adaptiveAxes ? 0.60f : 0.35f);
+		if (adaptiveAxes)
+		{
+			Real ours, theirs;
+			localGroundPower(player, p, 750.0f, &ours, &theirs);
+			value -= min(1400.0f, theirs * 0.18f);
+			if (target->isKindOf(KINDOF_FS_AIRFIELD) || target->isKindOf(KINDOF_FS_WARFACTORY)) value += 350.0f;
+			if (force > 2.0f * theirs && force >= 6500.0f) value += 250.0f;
+			if (!plan.launch && !plan.staging && (force <= 1.7f * theirs || value < 450.0f)) continue;
+			if (front && value > best)
+			{
+				const Coord3D approach = maverickComputeOffsetToward(p, *front->getPosition(), 140.0f);
+				if (!TheAI->pathfinder()->clientSafeQuickDoesPathExist(front->getAI()->getLocomotorSet(), front->getPosition(), &approach)) continue;
+			}
+		}
 		for (Int j = 0; j < guardCount; ++j)
 		{
 			const Coord3D &g = *guards[j]->getPosition();
@@ -166,7 +203,9 @@ static OffensivePlan planOffensive(Player *player, UnsignedInt now)
 	if (plan.target)
 	{
 		const Coord3D &target = *plan.target->getPosition();
-		plan.rally = maverickComputeOffsetToward(center, target, 220.0f);
+		if (adaptiveAxes && !plan.launch && !plan.staging)
+			plan.launch = TRUE;
+		plan.rally = maverickComputeOffsetToward(adaptiveAxes ? axis : center, target, 220.0f);
 		plan.rally.z = TheTerrainLogic->getGroundHeight(plan.rally.x, plan.rally.y);
 	}
 	return plan;
@@ -575,10 +614,12 @@ void AIPlayer::doTactics()
 					continue;
 				if( ally->getID() == m_capturerID || ally->getID() == m_hijackerID || ally->getID() == m_scoutID[0] || ally->getID() == m_scoutID[1] )
 					continue;
+				if (TheGameLogic->followsAIRules(AI_RULES_SMART_SORTIES) &&
+				    (isOilCapturer(ally->getID()) || activeCaptureTarget(ally) != INVALID_ID)) continue;
 				AIUpdateInterface *aAI = ally->getAI();
 				if (!aAI)
 					continue;
-				if (wingGuardAssigned(ally->getID())) continue;
+				if (wingGuardAssigned(ally->getID()) || reservedTechnicalSafety(ally->getID())) continue;
 				const Coord3D *goal = aAI->isMoving() ? aAI->getGoalPosition() : nullptr;
 				const Bool joining = plan.launch && plan.target && goal &&
 					sqr(goal->x - plan.rally.x) + sqr(goal->y - plan.rally.y) < sqr(120.0f);

@@ -790,6 +790,9 @@ const Object* Object::getOuterObject() const
 //-------------------------------------------------------------------------------------------------
 void Object::onDestroy()
 {
+	if (TheGlobalData && TheGlobalData->m_aiTraceDamage && isKindOf(KINDOF_PROJECTILE))
+		printf("GX_PROJECTILE_END %u %d %d %d\n", TheGameLogic->getFrame(),
+		       getControllingPlayer() ? getControllingPlayer()->getPlayerIndex() : -1, int(getID()), int(getProducerID()));
 
 	// This is the old cleanUpContain safeguard.  Say goodbye so they don't try to look us up.
 	if( m_containedBy && m_containedBy->getContain() )
@@ -1932,6 +1935,28 @@ ObjectShroudStatus Object::getShroudedStatus(Int playerIndex) const
 //-------------------------------------------------------------------------------------------------
 /** Something is attempting to damage this object */
 //-------------------------------------------------------------------------------------------------
+// GeneralsX @feature Codex 21/12/2026 Log actual damage after armor/clipping, not merely attack orders.
+static void traceObjectDamage(const Object *target, const DamageInfo *info)
+{
+	if (!TheGlobalData->m_aiTraceDamage || info->in.m_damageType == DAMAGE_HEALING ||
+	    (!target->isKindOf(KINDOF_STRUCTURE) && !target->isKindOf(KINDOF_INFANTRY) &&
+	     !target->isKindOf(KINDOF_VEHICLE) && !target->isKindOf(KINDOF_AIRCRAFT) &&
+	     !target->isKindOf(KINDOF_PROJECTILE)))
+		return;
+	const Object *source = TheGameLogic->findObjectByID(info->in.m_sourceID);
+	const Player *attacker = source ? source->getControllingPlayer() : nullptr;
+	if (!attacker && info->in.m_sourcePlayerMask) attacker = ThePlayerList->getPlayerFromMask(info->in.m_sourcePlayerMask);
+	const Player *owner = target->getControllingPlayer();
+	const BodyModuleInterface *body = target->getBodyModule();
+	const ThingTemplate *sourceType = source ? source->getTemplate() : info->in.m_sourceTemplate;
+	printf("GX_DAMAGE %u %d %d %d %d %s %s %d %.3f %.3f %.3f %d %.1f %.1f\n",
+	       TheGameLogic->getFrame(), attacker ? attacker->getPlayerIndex() : -1, int(info->in.m_sourceID),
+	       owner ? owner->getPlayerIndex() : -1, int(target->getID()),
+	       sourceType ? sourceType->getName().str() : "-", target->getTemplate()->getName().str(),
+	       int(info->in.m_damageType), info->in.m_amount, info->out.m_actualDamageDealt, info->out.m_actualDamageClipped,
+	       int(info->out.m_noEffect), body ? body->getHealth() : 0.0f, body ? body->getMaxHealth() : 0.0f);
+}
+
 void Object::attemptDamage( DamageInfo *damageInfo )
 {
 	// Filter impacts here, including attack-ground splash, status damage and shockwaves.
@@ -1946,12 +1971,14 @@ void Object::attemptDamage( DamageInfo *damageInfo )
 			damageInfo->out.m_actualDamageDealt = 0;
 			damageInfo->out.m_actualDamageClipped = 0;
 			damageInfo->out.m_noEffect = TRUE;
+			traceObjectDamage(this, damageInfo);
 			return;
 		}
 	}
 	BodyModuleInterface* body = getBodyModule();
 	if (body)
 		body->attemptDamage( damageInfo );
+	traceObjectDamage(this, damageInfo);
 
 	// Process any shockwave forces that might affect this object due to the incurred damage
 	if (damageInfo->in.m_shockWaveAmount > 0.0f && damageInfo->in.m_shockWaveRadius > 0.0f)
