@@ -2,6 +2,18 @@ Unofficial GeneralsX Zero Hour build based on GeneralsX 1.5.0.
 
 All players need this release, otherwise matches with AI players go out of sync.
 
+## New in 1.6.13
+
+1.6.12 was only a local test build; this release contains it and everything after it.
+
+- Air Force AI, tunnel strikes: the Stealth Fighter and two Raptors gather at a safe point first, then the Raptors follow the Bunker Buster about 1.3 and 2.4 seconds later, so their missiles land on the units leaving the tunnel. In 90 controlled strikes every tunnel group and all 420 ejected units were hit.
+- Air Force AI: Raptors go for repairs at 30 % health instead of 87 %, so more of them are ready; partly armed jets only take targets they can finish; no more chasing planes across the map; an enemy Sneak Attack exit near the home airfields gets top priority; strikes avoid overlapping anti-air; spare Chinooks shield airfields and defences with their lasers.
+- GLA opening raids: the Technical leaves at about 2:00 instead of about 5:00, takes a safe route around known defences, picks another economic target if the first is guarded, drops its crew only where the car can get away again, and drives home afterwards. The Stealth General sends a Hijacker on foot after a close enemy's dozer or supply truck, and a full car on longer distances.
+- Hijackers are kept for vehicles worth stealing; demolition crews hold their fire until everyone is out, then harass the enemy economy.
+- Battle Buses fill up faster (crews trained in parallel), attack moving targets, and are taken back and refilled when their driver is sniped.
+- Superweapon generals plan enough power and keep a spare plant; infantry captures neutral buildings and garrisons empty ones; Lotus stops a capture when ordered away; superweapons and other powers aim at what is worth most; late Terrorists only go with a Technical to a reachable, unguarded target; Avengers are bought according to the enemy's air force; a unit left alone keeps fighting only where it is stronger, otherwise it falls back.
+- Replays from 1.6.2 and later play back unchanged (checked with four recorded 1.6.11 games). All players need this release for matches with AI players.
+
 ## New in 1.6.11
 
 - The Air Force AI's Raptors strike War Factories with enough jets to destroy them (three at full health). All of them leave together, so they fire at about the same moment, and with six gathered they hit two War Factories at once. While such a strike waits for its jets, the wing holds them back; only enemies at its own base come first. In four test matches on Hostile Dawn it destroyed more buildings (295 instead of 280) and twelve times took out two War Factories at once.
