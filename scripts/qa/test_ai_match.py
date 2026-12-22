@@ -1,7 +1,7 @@
 import struct
 import unittest
 
-from ai_match import ai_seats, compare, current_rules, make_replay, summarize, with_rules
+from ai_match import ai_seats, compare, current_rules, make_replay, summarize, with_rules, without_cheats
 
 
 class SummaryTest(unittest.TestCase):
@@ -25,6 +25,21 @@ class CompareTest(unittest.TestCase):
                         ["GX_RAID", "lost"], {"3": [1, 12]})
 
         self.assertEqual(lines, ["player\tlost\tGX_RAID", "3\t10 (-2)\t4 (+3)", "5\t2\t0"])
+
+
+class WithoutCheatsTest(unittest.TestCase):
+    def test_marks_the_seats_of_the_given_players(self):
+        data = b"GX=239;S=CX,4,-1,-1,-1:CR,-1,-1,-1,-1:CX,1,2,3,0:X:;SD=1;"
+
+        self.assertEqual(without_cheats(data, [3, 4]),
+                         b"GX=239;S=CX,4,-1,-1,-1:CR,-1,-1,-1,-1,NoCheats:CX,1,2,3,0,NoCheats:X:;SD=1;")
+
+    def test_refuses_seats_that_are_not_maverick_or_rush(self):
+        data = b"GX=239;S=CH,4,-1,-1,-1:X:;SD=1;"
+
+        for players in ([2], [3], [9]):
+            with self.assertRaises(ValueError):
+                without_cheats(data, players)
 
 
 class ReplayTest(unittest.TestCase):

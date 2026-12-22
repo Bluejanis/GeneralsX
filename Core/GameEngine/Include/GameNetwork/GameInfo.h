@@ -53,6 +53,33 @@ enum
 	PLAYERTEMPLATE_MIN = PLAYERTEMPLATE_OBSERVER
 };
 
+// GeneralsX @feature ClaudeCode 22/12/2026 Only these AIs can be told to play without cheats.
+inline Bool canTurnOffAICheats( SlotState state ) { return state == SLOT_MAVERICK_AI || state == SLOT_RUSH_AI; }
+
+// The name the lobby shows for an AI, with "(no cheats)" when its cheats are off.
+UnicodeString AISlotName( SlotState state, Bool aiCheats );
+
+// GeneralsX @feature ClaudeCode 22/12/2026 A row of the lobby's player list: who takes the slot, and
+// for a Maverick or Rush AI whether it keeps its cheats. Stored in the row as one item value.
+struct LobbyPlayerChoice
+{
+	SlotState state;
+	Bool aiCheats;
+
+	static LobbyPlayerChoice fromItemData( void *data )
+	{
+		const intptr_t value = reinterpret_cast<intptr_t>(data);
+		return { static_cast<SlotState>(value & ~withoutCheats), (value & withoutCheats) == 0 };
+	}
+	void *itemData() const
+	{
+		return reinterpret_cast<void *>(static_cast<intptr_t>(state) | (aiCheats ? 0 : withoutCheats));
+	}
+
+private:
+	static constexpr intptr_t withoutCheats = 0x100;
+};
+
 /**
   * GameSlot class - maintains information about the contents of a
 	* game slot.  This persists throughout the game.
@@ -129,8 +156,14 @@ public:
 
 	void mute( Bool isMuted ) { m_isMuted = isMuted; }
 	Bool isMuted() const { return m_isMuted; }
+
+	// GeneralsX @feature ClaudeCode 22/12/2026 Whether a Maverick or Rush AI here keeps the original
+	// AI's cheats: money from the skirmish scripts and building where units stand. On by default.
+	void setAICheats( Bool aiCheats );
+	Bool hasAICheats() const { return m_aiCheats; }
 protected:
 	SlotState m_state;
+	Bool m_aiCheats;
 	Bool m_isAccepted;
 	Bool m_hasMap;
 	Bool m_isMuted;

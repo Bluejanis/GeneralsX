@@ -457,6 +457,9 @@ public:
 
 	/// Is this player a cooperative Maverick Army AI player?
 	Bool isMaverickAIPlayer() const;
+
+	/// May this player's AI use the original AI's cheats (script bonus money, building where units stand)?
+	Bool allowsAICheats() const;
 	AIPlayer *getComputerController() { return m_ai; }
 	const AIPlayer *getComputerController() const { return m_ai; }
 

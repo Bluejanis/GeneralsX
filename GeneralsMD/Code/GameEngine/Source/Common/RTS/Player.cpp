@@ -902,6 +902,9 @@ void Player::initFromDict(const Dict* d)
 			Bool rushExists = false;
 			const Bool isRush = d->getBool(TheKey_skirmishRushAI, &rushExists);
 			m_ai->setRushAI(rushExists && isRush);
+			Bool cheatsExist = false;
+			const Bool aiCheats = d->getBool(TheKey_skirmishAICheats, &cheatsExist);
+			m_ai->setAICheats(!cheatsExist || aiCheats);
 			Bool maverickExists = false;
 			Bool isMaverick = d->getBool(TheKey_skirmishMaverickAI, &maverickExists);
 			if (maverickExists && isMaverick)
@@ -1176,6 +1179,13 @@ Bool Player::isSkirmishAIPlayer()
 Bool Player::isMaverickAIPlayer() const
 {
 	return m_ai ? m_ai->isMaverickAI() : false;
+}
+
+// GeneralsX @feature ClaudeCode 22/12/2026 Humans and default AIs answer TRUE; only an AI set up
+// in the lobby to play without cheats answers FALSE.
+Bool Player::allowsAICheats() const
+{
+	return m_ai ? m_ai->hasAICheats() : TRUE;
 }
 
 // GeneralsX @feature fbraz3 12/05/2026 Enable or disable Maverick AI on this player's AI controller

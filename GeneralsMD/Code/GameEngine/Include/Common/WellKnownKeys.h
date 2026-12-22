@@ -887,6 +887,13 @@ DEFINE_KEY(skirmishRushAI)
 /**
 	Which: Player Properties
 	Type: Bool
+	Usage: (optional) FALSE for a Maverick or Rush AI that plays without the original AI's cheats
+*/
+DEFINE_KEY(skirmishAICheats)
+
+/**
+	Which: Player Properties
+	Type: Bool
 	Usage: (optional) if present, signifies if the player is the local player
 */
 DEFINE_KEY(multiplayerIsLocal)

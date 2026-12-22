@@ -466,6 +466,15 @@ Int GetNoRushComboBoxMinutes(GameWindow *combo)
 	return index * GameInfo::NO_RUSH_STEP_MINUTES;
 }
 
+void AddAIWithoutCheatsChoices(GameWindow *comboPlayer, Color color)
+{
+	for (SlotState state : { SLOT_MAVERICK_AI, SLOT_RUSH_AI })
+	{
+		const Int row = GadgetComboBoxAddEntry(comboPlayer, AISlotName(state, FALSE), color);
+		GadgetComboBoxSetItemData(comboPlayer, row, LobbyPlayerChoice{ state, FALSE }.itemData());
+	}
+}
+
 void PopulateStartingCashComboBox(GameWindow *comboBox, GameInfo *myGame)
 {
   GadgetComboBoxReset(comboBox);
@@ -611,7 +620,7 @@ void UpdateSlotList( GameInfo *myGame, GameWindow *comboPlayer[],
 				const Int rows = comboPlayer[i] ? GadgetComboBoxGetLength(comboPlayer[i]) : 0;
 				for (Int row = 0; row < rows; ++row)
 				{
-					if ((intptr_t)GadgetComboBoxGetItemData(comboPlayer[i], row) == slot->getState())
+					if (GadgetComboBoxGetItemData(comboPlayer[i], row) == LobbyPlayerChoice{ slot->getState(), slot->hasAICheats() }.itemData())
 					{
 						GadgetComboBoxSetSelectedPos(comboPlayer[i], row, TRUE);
 						break;

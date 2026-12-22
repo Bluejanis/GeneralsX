@@ -771,6 +771,7 @@ void InitLanGameGadgets()
 			GadgetComboBoxSetItemData(comboBoxPlayer[i], 5, (void *)SLOT_MAVERICK_AI);
 			GadgetComboBoxAddEntry(comboBoxPlayer[i],UnicodeString(L"Rush AI"),white);
 			GadgetComboBoxSetItemData(comboBoxPlayer[i], 6, (void *)SLOT_RUSH_AI);
+			AddAIWithoutCheatsChoices(comboBoxPlayer[i], white);
 			GadgetComboBoxSetMaxDisplay(comboBoxPlayer[i], GadgetComboBoxGetLength(comboBoxPlayer[i]));
 			GadgetComboBoxSetSelectedPos(comboBoxPlayer[i],0);
 		}
@@ -1315,20 +1316,23 @@ WindowMsgHandledType LanGameOptionsMenuSystem( GameWindow *window, UnsignedInt m
 						  GadgetComboBoxGetSelectedPos(comboBoxPlayer[i], &pos);
 						  if( pos >= 0 )
 						  {
-							  const SlotState selectedState = (SlotState)(intptr_t)GadgetComboBoxGetItemData(comboBoxPlayer[i], pos);
+							  const LobbyPlayerChoice choice = LobbyPlayerChoice::fromItemData(GadgetComboBoxGetItemData(comboBoxPlayer[i], pos));
+							  const SlotState selectedState = choice.state;
 							  if( selectedState == SLOT_PLAYER )
 								  continue;
 							  if( myGame->getLANSlot(i)->getState() == SLOT_PLAYER )
 							  {
 								  UnicodeString name = myGame->getPlayerName(i);
 								  myGame->getLANSlot(i)->setState(selectedState);
+								  myGame->getLANSlot(i)->setAICheats(choice.aiCheats);
 								  myGame->resetAccepted();
 								  TheLAN->OnPlayerLeave(name);
 							  }
-							  else if( myGame->getLANSlot(i)->getState() != selectedState )
+							  else if( myGame->getLANSlot(i)->getState() != selectedState || myGame->getLANSlot(i)->hasAICheats() != choice.aiCheats )
 							  {
 								  Bool wasAI = (myGame->getLANSlot(i)->isAI());
 								  myGame->getLANSlot(i)->setState(selectedState);
+								  myGame->getLANSlot(i)->setAICheats(choice.aiCheats);
 								  Bool isAI = (myGame->getLANSlot(i)->isAI());
 								  if (wasAI || isAI)
 									  myGame->resetAccepted();

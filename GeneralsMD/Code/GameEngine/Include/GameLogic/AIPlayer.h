@@ -201,6 +201,9 @@ public:
 	Bool raptorWing() const { return m_wingRole == WingRaptors; }
 	Bool isRushAI() const { return m_isRushAI; }
 	void setRushAI(Bool isRush) { m_isRushAI = isRush; }
+	// GeneralsX @feature ClaudeCode 22/12/2026 Off for an AI set up in the lobby to play without cheats.
+	Bool hasAICheats() const { return m_aiCheats; }
+	void setAICheats(Bool aiCheats) { m_aiCheats = aiCheats; }
 	void noteBunkerBusterImpact(ObjectID target, ObjectID launcher);
 	void followBunkerBusterSurvivors(ObjectID target, ObjectID launcher, const ObjectID *survivors, Int count);
 	Bool isMaverickAI() const { return m_isMaverickAI; }
@@ -535,6 +538,7 @@ protected:
 	GameDifficulty m_difficulty;
 	Bool m_isMaverickAI;
 	Bool m_isRushAI;
+	Bool m_aiCheats = TRUE;
 	const char *m_strategy = "Opening";
 
 	enum { MAX_AI_SCOUTS = 2 };

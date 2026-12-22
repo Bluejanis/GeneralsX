@@ -43,6 +43,8 @@ GameWindow *CreateNoRushComboBox(GameWindow *startingCash, Int minutes);
 void UpdateNoRushComboBox(GameWindow *combo, Int minutes);
 Int GetNoRushComboBoxMinutes(GameWindow *combo);
 void PopulateStartingCashComboBox(GameWindow *comboBox, GameInfo *myGame);
+// GeneralsX @feature ClaudeCode 22/12/2026 Experimental player list rows for a Maverick or Rush AI without cheats.
+void AddAIWithoutCheatsChoices(GameWindow *comboPlayer, Color color);
 
 void EnableSlotListUpdates( Bool val );
 Bool AreSlotListUpdatesEnabled();

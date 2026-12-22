@@ -354,7 +354,8 @@ Object *BuildAssistant::buildObjectNow( Object *constructorObject, const ThingTe
 	{
 		// totally bogus. We tried to move our units out of the way, but they wouldn't.
 		// Chode-boys.
-		if (owningPlayer->getPlayerType()==PLAYER_HUMAN) {
+		// GeneralsX @feature ClaudeCode 22/12/2026 Unless it was set up to play without cheats.
+		if (owningPlayer->getPlayerType()==PLAYER_HUMAN || !owningPlayer->allowsAICheats()) {
 			return nullptr;	// ai gets to cheat.  jba.
 		}
 	}

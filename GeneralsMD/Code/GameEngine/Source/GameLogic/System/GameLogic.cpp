@@ -1873,6 +1873,8 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 					case SLOT_MAVERICK_AI :
 						d.setInt(TheKey_skirmishDifficulty, DIFFICULTY_HARD);
 						d.setBool(TheKey_skirmishMaverickAI, true);
+						if (!slot->hasAICheats())
+							d.setBool(TheKey_skirmishAICheats, false);
 						break;
 					default: break;	 // no setting.
 				}

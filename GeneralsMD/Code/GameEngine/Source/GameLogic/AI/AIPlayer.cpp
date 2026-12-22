@@ -4053,7 +4053,7 @@ void AIPlayer::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 19;
+	XferVersion currentVersion = 20;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -4397,6 +4397,10 @@ void AIPlayer::xfer( Xfer *xfer )
 	}
 	if (version >= 19)
 		xfer->xferInt(&m_incomeHold);
+	if (version >= 20)
+		xfer->xferBool(&m_aiCheats);
+	else if (xfer->getXferMode() == XFER_LOAD)
+		m_aiCheats = TRUE;
 }
 
 // ------------------------------------------------------------------------------------------------

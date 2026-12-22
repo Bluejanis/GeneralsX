@@ -67,6 +67,7 @@ GameSlot::GameSlot()
 void GameSlot::reset()
 {
 	m_state = SLOT_CLOSED; // decent default
+	m_aiCheats = TRUE;
 	m_isAccepted = false;
 	m_hasMap = true;
 	m_color = -1;
@@ -204,6 +205,32 @@ void GameSlot::setMapAvailability( Bool hasMap )
 	}
 }
 
+#define AI_WITHOUT_CHEATS_FIELD "NoCheats"
+
+UnicodeString AISlotName(SlotState state, Bool aiCheats)
+{
+	UnicodeString name;
+	switch (state)
+	{
+		case SLOT_EASY_AI: return TheGameText->fetch("GUI:EasyAI");
+		case SLOT_MED_AI: return TheGameText->fetch("GUI:MediumAI");
+		case SLOT_BRUTAL_AI: return TheGameText->fetch("GUI:HardAI");
+		case SLOT_MAVERICK_AI: name = L"Maverick Army"; break;
+		case SLOT_RUSH_AI: name = L"Rush AI"; break;
+		default: return name;
+	}
+	if (!aiCheats)
+		name.concat(L" (no cheats)");
+	return name;
+}
+
+void GameSlot::setAICheats(Bool aiCheats)
+{
+	m_aiCheats = aiCheats || !canTurnOffAICheats(m_state);
+	if (canTurnOffAICheats(m_state))
+		m_name = AISlotName(m_state, m_aiCheats);
+}
+
 static Bool isComputerSlotState(SlotState state)
 {
 	return state == SLOT_EASY_AI || state == SLOT_MED_AI || state == SLOT_BRUTAL_AI ||
@@ -235,6 +262,8 @@ void GameSlot::setState( SlotState state, UnicodeString name, UnsignedInt IP )
 	else
 	{
 		m_state = state;
+		if (!canTurnOffAICheats(state))
+			m_aiCheats = TRUE;
 		m_isAccepted = true;
 		m_hasMap = true;
 		switch(state)
@@ -243,19 +272,11 @@ void GameSlot::setState( SlotState state, UnicodeString name, UnsignedInt IP )
 			m_name = TheGameText->fetch("GUI:Open");
 			break;
 		case SLOT_EASY_AI:
-			m_name = TheGameText->fetch("GUI:EasyAI");
-			break;
 		case SLOT_MED_AI:
-			m_name = TheGameText->fetch("GUI:MediumAI");
-			break;
 		case SLOT_BRUTAL_AI:
-			m_name = TheGameText->fetch("GUI:HardAI");
-			break;
 		case SLOT_MAVERICK_AI:
-			m_name = UnicodeString(L"Maverick Army");
-			break;
 		case SLOT_RUSH_AI:
-			m_name = UnicodeString(L"Rush AI");
+			m_name = AISlotName(state, m_aiCheats);
 			break;
 		case SLOT_CLOSED:
 		default:
@@ -1079,9 +1100,12 @@ static AsciiString buildGameInfoAsciiString(const GameInfo& game, const AsciiStr
 				c = 'R';
 			else
 				c = 'H';
-			str.format("C%c,%d,%d,%d,%d:", c,
+			// GeneralsX @feature ClaudeCode 22/12/2026 An AI without cheats adds a named field; the default
+			// string stays as before, so existing replays and older lobbies read the same text.
+			str.format("C%c,%d,%d,%d,%d%s:", c,
 				slot->getColor(), slot->getPlayerTemplate(),
-				slot->getStartPos(), slot->getTeamNumber());
+				slot->getStartPos(), slot->getTeamNumber(),
+				slot->hasAICheats() ? "" : "," AI_WITHOUT_CHEATS_FIELD);
 		}
 		else if (slot && slot->getState() == SLOT_OPEN)
 		{
@@ -1696,6 +1720,17 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options, Int simulat
 							newSlot[i].setTeamNumber(team);
 							//DEBUG_LOG(("ParseAsciiStringToGameInfo - team number is %d", team));
 
+							slotValue = strtok_r(nullptr,",",&slotPos);
+							if (!slotValue.isEmpty())
+							{
+								if (slotValue.compare(AI_WITHOUT_CHEATS_FIELD) != 0 || !canTurnOffAICheats(newSlot[i].getState()))
+								{
+									optionsOk = false;
+									DEBUG_LOG(("ParseAsciiStringToGameInfo - unknown AI slot field, quitting"));
+									break;
+								}
+								newSlot[i].setAICheats(FALSE);
+							}
 						}
 						break;
 						case 'O':
@@ -1835,8 +1870,13 @@ void SkirmishGameInfo::xfer( Xfer *xfer )
 #else
 	const XferVersion legacyVersion = 4;
 #endif
-	const XferVersion currentVersion = 5;
-	XferVersion version = m_noRushMinutes ? currentVersion : legacyVersion;
+	const XferVersion currentVersion = 6;
+	// GeneralsX @feature ClaudeCode 22/12/2026 Version 6 adds the AI cheats setting; saves without an AI
+	// that plays without cheats keep the older version, so older builds still load them.
+	Bool anyAIWithoutCheats = FALSE;
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+		anyAIWithoutCheats = anyAIWithoutCheats || !m_slot[i]->hasAICheats();
+	XferVersion version = anyAIWithoutCheats ? currentVersion : m_noRushMinutes ? 5 : legacyVersion;
 	xfer->xferVersion( &version, currentVersion );
 
 
@@ -1937,6 +1977,15 @@ void SkirmishGameInfo::xfer( Xfer *xfer )
     xfer->xferUnsignedShort(&m_noRushMinutes);
   else if (xfer->getXferMode() == XFER_LOAD)
     m_noRushMinutes = 0;
+
+  for (Int i = 0; i < MAX_SLOTS; ++i)
+  {
+    Bool aiCheats = m_slot[i]->hasAICheats() || version < 6;
+    if (version >= 6)
+      xfer->xferBool(&aiCheats);
+    if (xfer->getXferMode() == XFER_LOAD)
+      m_slot[i]->setAICheats(aiCheats);
+  }
 }
 
 // ------------------------------------------------------------------------------------------------

@@ -886,10 +886,10 @@ static void handlePlayerSelection(int index)
     return;
 
 	GameWindow *combo = comboBoxPlayer[index];
-	Int playerType, selIndex;
+	Int selIndex;
 	GadgetComboBoxGetSelectedPos(combo, &selIndex);
   UnicodeString title = GadgetComboBoxGetText(combo);
-	playerType = (Int)(intptr_t)GadgetComboBoxGetItemData(combo, selIndex);
+	const LobbyPlayerChoice choice = LobbyPlayerChoice::fromItemData(GadgetComboBoxGetItemData(combo, selIndex));
 	GameInfo *myGame = TheSkirmishGameInfo;
 
 	if (myGame)
@@ -897,7 +897,8 @@ static void handlePlayerSelection(int index)
 		GameSlot * slot = myGame->getSlot(index);
     if(!slot)
       return;
-    slot->setState(SlotState(playerType), title);
+    slot->setState(choice.state, title);
+    slot->setAICheats(choice.aiCheats);
 
 	}
   //skirmishUpdateSlotList();
@@ -1151,6 +1152,7 @@ void InitSkirmishGameGadgets()
       GadgetComboBoxSetItemData(comboBoxPlayer[i], 5, (void *)SLOT_MAVERICK_AI);
 			GadgetComboBoxAddEntry(comboBoxPlayer[i],UnicodeString(L"Rush AI"),white);
       GadgetComboBoxSetItemData(comboBoxPlayer[i], 6, (void *)SLOT_RUSH_AI);
+			AddAIWithoutCheatsChoices(comboBoxPlayer[i], white);
 			GadgetComboBoxSetMaxDisplay(comboBoxPlayer[i], GadgetComboBoxGetLength(comboBoxPlayer[i]));
 			GadgetComboBoxSetSelectedPos(comboBoxPlayer[i],0);
 

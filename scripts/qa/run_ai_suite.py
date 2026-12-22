@@ -16,7 +16,7 @@ import subprocess
 import sys
 import time
 
-from ai_match import make_replay, with_rules
+from ai_match import make_replay, with_rules, without_cheats
 from ai_trace_report import FOCUS, load_report, markdown
 from run_ai_1v1 import expected_frame, completion
 
@@ -146,6 +146,7 @@ def main():
     p.add_argument("--timeout", type=int, default=600)
     p.add_argument("--player-rules", help="Mixed games: other rules for single AI players, e.g. 2=236,4=236 "
                    "(player index as in the GX traces; the others follow --rules)")
+    p.add_argument("--no-cheats", help="AIs that play without cheats, by player index as in the GX traces, e.g. 3,5")
     args = p.parse_args()
     if args.refresh:
         if args.fixtures or args.exe or args.asset_path or args.rules or args.seeds or args.frames or args.recorded or args.from_human:
@@ -179,6 +180,9 @@ def main():
     player_rules = args.player_rules or os.environ.get(PLAYER_RULES_ENV)
     if player_rules and (args.recorded or not PLAYER_RULES.fullmatch(player_rules)):
         p.error("--player-rules needs synthetic cases and the form 2=236,4=236")
+    no_cheats = [int(player) for player in args.no_cheats.split(",")] if args.no_cheats else []
+    if args.no_cheats and (args.recorded or not re.fullmatch(r"\d+(,\d+)*", args.no_cheats)):
+        p.error("--no-cheats needs synthetic cases and the form 3,5")
     env = dict(os.environ)
     env.pop(PLAYER_RULES_ENV, None)
     if player_rules:
@@ -195,7 +199,7 @@ def main():
                 "asset_big_files": {p.name: {"size": p.stat().st_size, "mtime_ns": p.stat().st_mtime_ns}
                                     for p in sorted(assets.glob("*.big"))},
                 "mode": "recorded CRC" if args.recorded else "synthetic (no recorded CRC expected)",
-                "damage": args.trace_damage, "player_rules": player_rules, "cases": []}
+                "damage": args.trace_damage, "player_rules": player_rules, "no_cheats": no_cheats, "cases": []}
     for n, fixture in enumerate(args.fixtures, 1):
         source = fixture.read_bytes()
         for seed in args.seeds or [None]:
@@ -203,7 +207,8 @@ def main():
             for rules in [None] if args.recorded else args.rules:
                 name = case + (f"-gx{rules}" if rules is not None else "")
                 target = out / (name + ".rep")
-                target.write_bytes(source if args.recorded else synthetic(source, rules, args.frames, args.from_human, seed))
+                replay = source if args.recorded else synthetic(source, rules, args.frames, args.from_human, seed)
+                target.write_bytes(without_cheats(replay, no_cheats) if no_cheats else replay)
                 print(f"Running {name}", flush=True)
                 item = run_case(exe, assets, target, out / name, args.trace_damage, args.timeout, args.recorded, env)
                 item.update(fixture=case, rules=rules, seed=seed, source_sha256=sha256(fixture),

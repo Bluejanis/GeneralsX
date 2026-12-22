@@ -4060,6 +4060,21 @@ void ScriptActions::doTransferTeamToPlayer(const AsciiString& teamName, const As
 //-------------------------------------------------------------------------------------------------
 /** doSetMoney */
 //-------------------------------------------------------------------------------------------------
+// GeneralsX @feature ClaudeCode 22/12/2026 An AI set up to play without cheats gets no money from its
+// own skirmish scripts (the bonus scripts and the extra money on top of what its buildings earn).
+// Money from another side's scripts, such as the map's, still arrives as it does for humans.
+static Bool refusesScriptMoney(Player *player, Int gain)
+{
+	if (gain <= 0 || player->allowsAICheats() || TheScriptEngine->getCurrentPlayer() != player)
+		return FALSE;
+	if (TheGlobalData->m_aiTrace)
+	{
+		extern const char *g_gxRunningScript;
+		printf("GX_NO_CHEATS %u %d money %d %s\n", TheGameLogic->getFrame(), player->getPlayerIndex(), gain, g_gxRunningScript);
+	}
+	return TRUE;
+}
+
 void ScriptActions::doSetMoney(const AsciiString& playerName, Int money)
 {
 	Player* player = TheScriptEngine->getPlayerFromAsciiString(playerName);
@@ -4072,6 +4087,8 @@ void ScriptActions::doSetMoney(const AsciiString& playerName, Int money)
 	if (!m)
 		return;
 
+	if (refusesScriptMoney(player, money - (Int)m->countMoney()))
+		return;
 	m->withdraw(m->countMoney());
 	m->deposit(money, FALSE, FALSE);
 }
@@ -4098,7 +4115,7 @@ void ScriptActions::doGiveMoney(const AsciiString& playerName, Int money)
 	}
 	if (money < 0)
 		m->withdraw(-money);
-	else
+	else if (!refusesScriptMoney(player, money))
 		m->deposit(money);
 }
 

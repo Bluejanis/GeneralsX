@@ -1564,6 +1564,7 @@ void InitWOLGameGadgets()
 			GadgetComboBoxSetItemData(comboBoxPlayer[i], 5, (void *)SLOT_MAVERICK_AI);
 			GadgetComboBoxAddEntry(comboBoxPlayer[i],UnicodeString(L"Rush AI"),GameSpyColor[GSCOLOR_PLAYER_NORMAL]);
 			GadgetComboBoxSetItemData(comboBoxPlayer[i], 6, (void *)SLOT_RUSH_AI);
+			AddAIWithoutCheatsChoices(comboBoxPlayer[i], GameSpyColor[GSCOLOR_PLAYER_NORMAL]);
 			GadgetComboBoxSetMaxDisplay(comboBoxPlayer[i], GadgetComboBoxGetLength(comboBoxPlayer[i]));
 			GadgetComboBoxSetSelectedPos(comboBoxPlayer[i],0);
 		}
@@ -2132,6 +2133,7 @@ void WOLGameSetupMenuUpdate( WindowLayout * layout, void *userData)
 							GadgetComboBoxSetItemData(comboBoxPlayer[i], 5, (void *)SLOT_MAVERICK_AI);
 							GadgetComboBoxAddEntry(comboBoxPlayer[i], UnicodeString(L"Rush AI"), GameSpyColor[GSCOLOR_PLAYER_NORMAL]);
 							GadgetComboBoxSetItemData(comboBoxPlayer[i], 6, (void *)SLOT_RUSH_AI);
+							AddAIWithoutCheatsChoices(comboBoxPlayer[i], GameSpyColor[GSCOLOR_PLAYER_NORMAL]);
 							GadgetComboBoxSetMaxDisplay(comboBoxPlayer[i], GadgetComboBoxGetLength(comboBoxPlayer[i]));
 							GadgetComboBoxSetSelectedPos(comboBoxPlayer[i], 0);
 							comboBoxPlayer[i]->winEnable(TRUE);
@@ -3334,7 +3336,8 @@ WindowMsgHandledType WOLGameSetupMenuSystem( GameWindow *window, UnsignedInt msg
 						  GadgetComboBoxGetSelectedPos(comboBoxPlayer[i], &pos);
 						  if( pos >= 0 )
 						  {
-							  const SlotState selectedState = (SlotState)(intptr_t)GadgetComboBoxGetItemData(comboBoxPlayer[i], pos);
+							  const LobbyPlayerChoice choice = LobbyPlayerChoice::fromItemData(GadgetComboBoxGetItemData(comboBoxPlayer[i], pos));
+							  const SlotState selectedState = choice.state;
 							  if( selectedState == SLOT_PLAYER )
 								  continue;
 							  if( myGame->getSlot(i)->getState() == SLOT_PLAYER )
@@ -3351,6 +3354,7 @@ WindowMsgHandledType WOLGameSetupMenuSystem( GameWindow *window, UnsignedInt msg
 
 								  UnicodeString name = myGame->getSlot(i)->getName();
 								  myGame->getSlot(i)->setState(selectedState);
+								  myGame->getSlot(i)->setAICheats(choice.aiCheats);
 								  myGame->resetAccepted();
 								  if (TheGameSpyInfo) TheGameSpyInfo->setGameOptions();
 #if defined(SAGE_USE_NGMP)
@@ -3365,10 +3369,11 @@ WindowMsgHandledType WOLGameSetupMenuSystem( GameWindow *window, UnsignedInt msg
 								  WOLDisplaySlotList();
 								  //TheLAN->OnPlayerLeave(name);
 							  }
-							  else if( myGame->getSlot(i)->getState() != selectedState )
+							  else if( myGame->getSlot(i)->getState() != selectedState || myGame->getSlot(i)->hasAICheats() != choice.aiCheats )
 							  {
 								  Bool wasAI = (myGame->getSlot(i)->isAI());
 								  myGame->getSlot(i)->setState(selectedState);
+								  myGame->getSlot(i)->setAICheats(choice.aiCheats);
 								  Bool isAI = (myGame->getSlot(i)->isAI());
 								  myGame->resetAccepted();
 								  if (wasAI ^ isAI)

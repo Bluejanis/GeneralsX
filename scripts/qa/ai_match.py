@@ -68,6 +68,20 @@ def ai_seats(options):
     return options[:match.start(1)] + b":".join(seats) + options[match.end(1):], humans
 
 
+def without_cheats(data, players):
+    """Sets Maverick or Rush AIs to play without cheats, by player index as in the GX traces.
+
+    Player 2 is the first seat in the header, player 3 the second, and so on."""
+    match = re.search(rb"(?<![A-Z])S=([^;]*);", data)
+    seats = match.group(1).split(b":")
+    for player in players:
+        seat = player - 2
+        if not 0 <= seat < len(seats) or not re.fullmatch(rb"C[XR](,-?\d+){4}", seats[seat]):
+            raise ValueError(f"Player {player} is not a Maverick or Rush AI with cheats")
+        seats[seat] += b",NoCheats"
+    return data[:match.start(1)] + b":".join(seats) + data[match.end(1):]
+
+
 def with_rules(data, rules):
     return re.sub(rb"GX=\d+;", b"GX=%d;" % rules, data, count=1)
 

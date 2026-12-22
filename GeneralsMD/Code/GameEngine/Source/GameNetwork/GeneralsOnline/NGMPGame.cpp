@@ -386,6 +386,7 @@ NGMPGame::AISettings NGMPGame::getAISettings() const
 		p[2] = slot.getColor() + 1;
 		p[3] = slot.getPlayerTemplate() + 1;
 		p[4] = slot.getStartPos() + 1;
+		p[5] = slot.hasAICheats() ? 1 : 0;
 	}
 	return settings;
 }
@@ -401,7 +402,7 @@ Bool NGMPGame::applyAISettings(const uint8_t *settings, Bool &changed)
 		const auto maverickOrRush = [](uint8_t state) { return state == SLOT_MAVERICK_AI || state == SLOT_RUSH_AI; };
 		const Bool sameArmy = p[0] == current[i * aiStride] || (maverickOrRush(p[0]) && maverickOrRush(current[i * aiStride]));
 		if (!sameArmy || p[1] > MAX_SLOTS / 2 || p[2] > TheMultiplayerSettings->getNumColors() ||
-		    p[3] > ThePlayerTemplateStore->getPlayerTemplateCount() || p[4] > MAX_SLOTS)
+		    p[3] > ThePlayerTemplateStore->getPlayerTemplateCount() || p[4] > MAX_SLOTS || p[5] > 1)
 			return FALSE;
 	}
 	for (Int i = 0; i < MAX_SLOTS; ++i)
@@ -418,6 +419,7 @@ Bool NGMPGame::applyAISettings(const uint8_t *settings, Bool &changed)
 		slot.setColor(p[2] - 1);
 		slot.setPlayerTemplate(p[3] - 1);
 		slot.setStartPos(p[4] - 1);
+		slot.setAICheats(p[5] != 0);
 		changed = TRUE;
 	}
 	return TRUE;

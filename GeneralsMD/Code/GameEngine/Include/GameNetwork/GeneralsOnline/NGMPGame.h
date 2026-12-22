@@ -93,7 +93,8 @@ private:
 	uint32_t m_lobbyRulesRevision = 0;
 	Int m_advertisedNoRushMinutes = 0;
 	Int m_lastLobbyRulesMinutes = 0;
-	static constexpr Int aiStride = 5;
+	// Per AI slot: state, team, color, side, start position, and whether it keeps its cheats.
+	static constexpr Int aiStride = 6;
 	using AISettings = std::array<uint8_t, MAX_SLOTS * aiStride>;
 	AISettings m_lastAISettings{};
 	// GameInfo::enterGame resets every slot on return to the staging room.
