@@ -29,6 +29,8 @@
 
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+#include <algorithm>
+#include <string>
 #include "Common/GameMemory.h"
 #include "Common/GameState.h"
 #include "Common/GlobalData.h"
@@ -2368,6 +2370,10 @@ void AIPlayer::buildBySupplies(Int minimumCash, const AsciiString& thingName, Bo
 		ownBaseOnly = ownBaseOnly || supplyCenters == 1;
 	}
 	Object *bestSupplyWarehouse = findSupplyCenter(minimumCash, ownBaseOnly);
+	if (TheGlobalData->m_aiTrace && tTemplate->isKindOf(KINDOF_CASH_GENERATOR))
+		printf("GX_SUPPLY_SITE %u %d %d %d %d %.0f %.0f\n", TheGameLogic->getFrame(), m_player->getPlayerIndex(), minimumCash,
+		       int(ownBaseOnly), bestSupplyWarehouse ? int(bestSupplyWarehouse->getID()) : -1,
+		       bestSupplyWarehouse ? bestSupplyWarehouse->getPosition()->x : 0.0f, bestSupplyWarehouse ? bestSupplyWarehouse->getPosition()->y : 0.0f);
 
 	if (!tTemplate->isKindOf(KINDOF_CASH_GENERATOR)) {
 		// Build by the current warehouse.
@@ -2617,6 +2623,20 @@ Object *AIPlayer::findSupplyCenter(Int minimumCash, Bool ownBaseOnly)
 	// supplies left room, still serves them: the AI built three next to each other. And the supplies
 	// near the own base count before anybody has driven there: the AI never took its second dock.
 	const Bool sites = TheGameLogic->followsAIRules(AI_RULES_SUPPLY_SITES);
+	// GeneralsX @feature ClaudeCode 21/12/2026 Janis's Defcon 6 game: with its own supplies gone, the Infantry
+	// General skipped every remaining pile as closer to an enemy, though no enemy held them. When dry, a pile
+	// with no known enemy building within 900 counts; the influence check below still applies.
+	const Bool dryFallback = TheGameLogic->followsAIRules(AI_RULES_CAPTURE_BUILDER_HACKERS) && isMaverickAI() &&
+	    !TheGameLogic->isInSinglePlayerGame() && isOutOfSupplies();
+	const auto uncontested = [this](const Coord3D *pos) {
+		for (const Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+			if (o->isKindOf(KINDOF_STRUCTURE) && !o->isKindOf(KINDOF_TECH_BUILDING) && !o->isKindOf(KINDOF_MINE) &&
+			    !o->isEffectivelyDead() && m_player->getRelationship(o->getTeam()) == ENEMIES &&
+			    maverickKnowsAbout(o, m_player->getPlayerIndex()) &&
+			    sqr(o->getPosition()->x - pos->x) + sqr(o->getPosition()->y - pos->y) < sqr(900.0f))
+				return FALSE;
+		return TRUE;
+	};
 	do {
 		for( obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject() )
 		{
@@ -2647,7 +2667,7 @@ Object *AIPlayer::findSupplyCenter(Int minimumCash, Bool ownBaseOnly)
 					// We already have a supply center.
 					continue;
 				}
-				if (isSupplySourceOfAlly(obj) || isCloserToEnemy(obj->getPosition()) ||
+				if (isSupplySourceOfAlly(obj) || (isCloserToEnemy(obj->getPosition()) && !(dryFallback && uncontested(obj->getPosition()))) ||
 					(ownBaseOnly && (!isInOwnBase(obj->getPosition()) || !isLocationSafe(obj->getPosition(), obj->getTemplate()))))
 					continue;
 
@@ -3596,6 +3616,54 @@ void AIPlayer::update()
 		printf("GX_FORCE %u %d %d %d %.0f %.1f %.1f\n", now, me, ground, groundValue, healthyValue,
 		       ground ? x / ground : 0.0f, ground ? y / ground : 0.0f);
 		printf("GX_AIR_STATE %u %d %d %d %d %d %d\n", now, me, raptors, armed, full, airborne, ammo);
+		// GeneralsX @feature ClaudeCode 21/12/2026 Every minute: builders, hackers and the supplies an expansion
+		// could reach, with the reasons findSupplyCenter would skip them (S shrouded, E closer to an enemy,
+		// I enemy influence, C own center there, A an ally's). Reads only, so replays stay in sync.
+		if (now % (60 * LOGICFRAMES_PER_SECOND) == 0 && m_baseCenterSet)
+		{
+			Int dozers = 0, hackers = 0, hackersInside = 0;
+			Real hackerDist = 0.0f;
+			for (const Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+			{
+				if (o->isEffectivelyDead() || o->getControllingPlayer() != m_player) continue;
+				if (o->isKindOf(KINDOF_DOZER)) ++dozers;
+				if (o->isKindOf(KINDOF_MONEY_HACKER))
+				{
+					++hackers;
+					if (o->isContained()) ++hackersInside;
+					hackerDist += WWMath::Sqrtf(wingDist(*o->getPosition(), m_baseCenter));
+				}
+			}
+			std::vector<std::pair<Real, const Object *>> byDistance;
+			for (const Object *source : sources)
+				byDistance.push_back({wingDist(*source->getPosition(), m_baseCenter), source});
+			std::sort(byDistance.begin(), byDistance.end(), [](const auto &a, const auto &b) {
+				return a.first < b.first || (a.first == b.first && a.second->getID() < b.second->getID()); });
+			std::string list;
+			Int listed = 0;
+			for (const auto &entry : byDistance)
+			{
+				const Object *source = entry.second;
+				const auto *warehouse = static_cast<const SupplyWarehouseDockUpdate *>(source->findUpdateModule(warehouseKey));
+				if (!warehouse || warehouse->getBoxesStored() < 10) continue;
+				const Coord3D *p = source->getPosition();
+				char flags[8] = "";
+				if (ThePartitionManager->getShroudStatusForPlayer(me, p) == CELLSHROUD_SHROUDED) strcat(flags, "S");
+				if (isCloserToEnemy(p)) strcat(flags, "E");
+				if (m_influence.isBuilt() && m_influence.enemyAt(p->x, p->y) > m_influence.friendAt(p->x, p->y)) strcat(flags, "I");
+				for (const Object *center : centers)
+					if (wingDist(*center->getPosition(), *p) < sqr(2 * SUPPLY_CENTER_CLOSE_DIST + source->getGeometryInfo().getBoundingCircleRadius()))
+					{ strcat(flags, "C"); break; }
+				if (isSupplySourceOfAlly(source)) strcat(flags, "A");
+				char item[96];
+				snprintf(item, sizeof(item), " %d:%d:%.0f:%.0f:%.0f:%s", int(source->getID()), warehouse->getBoxesStored(),
+				         WWMath::Sqrtf(entry.first), p->x, p->y, flags[0] ? flags : "-");
+				list += item;
+				if (++listed >= 6) break;
+			}
+			printf("GX_EXPAND %u %d %d %d %d %.0f %d%s\n", now, me, dozers, hackers, hackersInside,
+			       hackers ? hackerDist / hackers : 0.0f, int(isOutOfSupplies()), list.c_str());
+		}
 		for (const Object *center : centers)
 		{
 			const Object *nearest = nullptr;

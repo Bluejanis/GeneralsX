@@ -73,13 +73,14 @@ Bool AIPlayer::runFocusedScenario()
 	const Bool bus = strcmp(mode, "bus") == 0;
 	const Bool salvage = strcmp(mode, "demo-salvage") == 0;
 	const Bool demo = strcmp(mode, "demo") == 0 || salvage;
-	if (!buster && !bus && !demo) return FALSE;
-	if (!m_player->getSide().startsWith(buster ? "America" : "GLA")) return TRUE;
+	const Bool oil = strcmp(mode, "oil") == 0;
+	if (!buster && !bus && !demo && !oil) return FALSE;
+	if (!m_player->getSide().startsWith(buster ? "America" : oil ? "China" : "GLA")) return TRUE;
 	Player *enemy = nullptr;
 	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
 	{
 		Player *p = ThePlayerList->getNthPlayer(i);
-		if (p && p->isPlayableSide() && (demo ? p->getSide().startsWith("China") : p->getSide().startsWith(buster ? "GLA" : "America")) &&
+		if (p && p->isPlayableSide() && (demo ? p->getSide().startsWith("China") : p->getSide().startsWith(buster || oil ? "GLA" : "America")) &&
 		    m_player->getRelationship(p->getDefaultTeam()) == ENEMIES) { enemy = p; break; }
 	}
 	if (!enemy) return TRUE;
@@ -158,6 +159,71 @@ Bool AIPlayer::runFocusedScenario()
 			printf("GX_QA_DEMO_STATE %u %d %d %d %d %d %d %d\n",now,me,int(s.bus),int(alive),
 			    alive?car->getContain()->getContainCount():0,int(a && !a->isEffectivelyDead()),int(b && !b->isEffectivelyDead()),
 			    alive?(car->testWeaponSetFlag(WEAPONSET_CRATEUPGRADE_TWO)?2:car->testWeaponSetFlag(WEAPONSET_CRATEUPGRADE_ONE)?1:0):0);
+		}
+		return TRUE;
+	}
+	if (oil)
+	{
+		// Janis's Defcon 6 game (21/12/2026): four of our infantry beside two enemy-held oil derricks. From 5 s
+		// one is sent to capture the far derrick and one the near one, repeated every half second like the
+		// AI's recapture loop; the other two only stand there. At 20 s an enemy Rebel walks in. Units, weapons,
+		// capturing and target acquisition are real; nothing is ordered to attack.
+		if (s.trial < 0)
+		{
+			s.trial = 0;
+			if (const UpgradeTemplate *u = TheUpgradeCenter->findUpgrade("Upgrade_InfantryCaptureBuilding"))
+				m_player->addUpgrade(u, UPGRADE_STATUS_COMPLETE);
+			Coord3D other;
+			if (!maverickStartPositionLoc(enemy->getMpStartIndex(), &other)) return TRUE;
+			const Real length = max(1.0f, WWMath::Sqrtf(wingDist(s.home, other)));
+			const Real dx = (other.x - s.home.x) / length, dy = (other.y - s.home.y) / length;
+			Object *a = spawn(s, enemy, "TechOilDerrick", ground({s.home.x + dx * 450.0f, s.home.y + dy * 450.0f, 0}));
+			Object *b = spawn(s, enemy, "TechOilDerrick", ground({s.home.x + dx * 450.0f - dy * 220.0f, s.home.y + dy * 450.0f + dx * 220.0f, 0}));
+			s.lead = a ? a->getID() : INVALID_ID;
+			s.tunnel = b ? b->getID() : INVALID_ID;
+			ObjectID crew[4] = {INVALID_ID, INVALID_ID, INVALID_ID, INVALID_ID};
+			for (Int i = 0; i < 4; ++i)
+			{
+				Object *o = spawn(s, m_player, "ChinaInfantryRedguard",
+				    ground({s.home.x + dx * 340.0f + dy * (30.0f * i - 45.0f), s.home.y + dy * 340.0f - dx * (30.0f * i - 45.0f), 0}));
+				if (o) crew[i] = o->getID();
+			}
+			s.jets[0] = crew[0];
+			s.jets[1] = crew[1];
+			printf("GX_QA_OIL_SETUP %u %d %d %d %d %d %d %d\n", now, me, int(s.lead), int(s.tunnel),
+			       int(crew[0]), int(crew[1]), int(crew[2]), int(crew[3]));
+		}
+		if (elapsed >= 150 && elapsed % 15 == 0)
+			for (Int k = 0; k < 2; ++k)
+			{
+				Object *unit = get(s.jets[k]);
+				Object *target = get(k == 0 ? s.tunnel : s.lead);
+				if (!unit || unit->isEffectivelyDead() || !target || target->isEffectivelyDead() || target->getControllingPlayer() == m_player)
+					continue;
+				const SpecialAbilityUpdate *active = unit->findSpecialAbilityUpdate(SPECIAL_INFANTRY_CAPTURE_BUILDING);
+				if (active && active->getActiveTargetID() == target->getID())
+					continue;
+				SpecialPowerModuleInterface *power = unit->findSpecialPowerModuleInterface(SPECIAL_INFANTRY_CAPTURE_BUILDING);
+				if (power && TheActionManager->canCaptureBuilding(unit, target, CMD_FROM_AI))
+				{
+					power->doSpecialPowerAtObject(target, 0);
+					printf("GX_QA_OIL_ORDER %u %d %d %d\n", now, me, int(unit->getID()), int(target->getID()));
+				}
+			}
+		if (elapsed == 600)
+			if (Object *a = get(s.lead))
+			{
+				Object *rebel = spawn(s, enemy, "GLAInfantryRebel", ground(maverickComputeOffsetToward(*a->getPosition(), s.home, -160.0f)));
+				s.bus = rebel ? rebel->getID() : INVALID_ID;
+				printf("GX_QA_OIL_ENEMY %u %d %d\n", now, me, int(s.bus));
+			}
+		if (elapsed % 30 == 0)
+		{
+			const Object *a = get(s.lead), *b = get(s.tunnel), *r = get(s.bus);
+			printf("GX_QA_OIL_STATE %u %d %d %d %d %d %d\n", now, me,
+			       a && !a->isEffectivelyDead() ? a->getControllingPlayer()->getPlayerIndex() : -1, int(a && !a->isEffectivelyDead()),
+			       b && !b->isEffectivelyDead() ? b->getControllingPlayer()->getPlayerIndex() : -1, int(b && !b->isEffectivelyDead()),
+			       int(r && !r->isEffectivelyDead()));
 		}
 		return TRUE;
 	}

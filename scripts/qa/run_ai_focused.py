@@ -172,9 +172,43 @@ def parse_demo(lines):
                 actual_weapon_upgrades=actual_upgrades, objective_success=success, max_weapon_level=max((s["weapon_level"] for s in states), default=0))
 
 
+def parse_oil(lines):
+    """Oil derrick capture vs. shooting (Janis's Defcon 6 game, 21/12/2026)."""
+    setup, states, orders, cancels, captures, enemy = None, [], 0, 0, {}, None
+    derrick_damage, rebel_damage = 0.0, 0.0
+    for line in lines:
+        p = line.split()
+        if not p:
+            continue
+        if p[0] == "GX_QA_OIL_SETUP":
+            setup = dict(zip(("frame", "player", "near", "far", "capture_far", "capture_near", "idle1", "idle2"), map(int, p[1:])))
+        elif p[0] == "GX_QA_OIL_STATE":
+            states.append(dict(zip(("frame", "player", "near_owner", "near_alive", "far_owner", "far_alive", "rebel_alive"), map(int, p[1:]))))
+        elif p[0] == "GX_QA_OIL_ORDER":
+            orders += 1
+        elif p[0] == "GX_QA_OIL_ENEMY":
+            enemy = int(p[3])
+        elif setup and p[0] == "GX_ABILITY_CANCEL" and int(p[3]) in (setup["capture_far"], setup["capture_near"]):
+            cancels += 1
+        elif setup and p[0] == "GX_CAPTURE" and int(p[2]) == setup["player"] and int(p[4]) in (setup["near"], setup["far"]):
+            captures.setdefault(int(p[4]), int(p[1]))
+        elif setup and p[0] == "GX_DAMAGE" and int(p[2]) == setup["player"]:
+            if int(p[5]) in (setup["near"], setup["far"]):
+                derrick_damage += float(p[10])
+            elif enemy is not None and int(p[5]) == enemy:
+                rebel_damage += float(p[10])
+    last = states[-1] if states else None
+    rebel_dead = bool(last and last["rebel_alive"] == 0)
+    return dict(setup=setup, last_state=last, capture_orders=orders, capture_cancels=cancels,
+                captured_seconds={str(k): round((v - setup["frame"]) / 30, 1) for k, v in captures.items()} if setup else {},
+                damage_to_derricks=round(derrick_damage, 1), damage_to_enemy_rebel=round(rebel_damage, 1),
+                rebel_killed=rebel_dead,
+                objective_success=bool(captures) and derrick_damage == 0 and rebel_dead)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("scenario", choices=["buster", "buster-split", "buster-confirm", "buster-adaptive", "buster-preferred-stage", "bus", "demo", "demo-salvage"])
+    p.add_argument("scenario", choices=["buster", "buster-split", "buster-confirm", "buster-adaptive", "buster-preferred-stage", "bus", "demo", "demo-salvage", "oil"])
     p.add_argument("--exe", required=True, type=Path)
     p.add_argument("--asset-path", required=True, type=Path)
     p.add_argument("--out", required=True, type=Path)
@@ -189,7 +223,7 @@ def main():
     if out.exists() and any(out.iterdir()):
         p.error("Use an empty output directory")
     out.mkdir(parents=True, exist_ok=True)
-    frames = args.frames or (81100 if args.scenario.startswith("buster") else 5400 if args.scenario.startswith("demo") else 3600)
+    frames = args.frames or (81100 if args.scenario.startswith("buster") else 5400 if args.scenario.startswith("demo") else 2000 if args.scenario == "oil" else 3600)
     replay = out / "scenario.rep"
     replay.write_bytes(synthetic(args.fixture.read_bytes(), args.rules, frames, seed=args.seed if args.seed is not None else (31415928 if args.scenario.startswith("demo") else None)))
     log, err = out/"scenario.log", out/"scenario.err"
@@ -204,14 +238,16 @@ def main():
         return path.read_text(encoding="utf8", errors="replace").splitlines()
     lines = read(log)
     complete, last = completion(iter(lines + read(err)), frames, result.returncode)
-    if args.scenario.startswith("demo"):
+    if args.scenario == "oil":
+        data = parse_oil(lines)
+    elif args.scenario.startswith("demo"):
         data = parse_demo(lines)
     else:
         data = parse_buster(lines) if args.scenario.startswith("buster") else parse_bus(lines)
     if args.scenario.startswith("buster"):
         expected = min(90, max(0, (frames - 88) // 900))
         scenario_complete = bool(data) and sum(c["complete"] for c in data) >= expected
-    elif args.scenario.startswith("demo"):
+    elif args.scenario.startswith("demo") or args.scenario == "oil":
         scenario_complete = bool(data.get("setup") and data.get("last_state"))
     else:
         scenario_complete = bool(data["phases"]) and (frames < 2600 or any(p["phase"] == "second-combat" for p in data["phases"]))
@@ -224,7 +260,7 @@ def main():
     print(f"Completed={complete}, last={last}, wall={manifest['seconds']}s")
     (out/"summary.md").write_text(report+"\n", encoding="utf8")
     return int(not complete or not scenario_complete or bool(manifest["errors"]) or
-               (args.require_success and args.scenario.startswith("demo") and not data["objective_success"]))
+               (args.require_success and (args.scenario.startswith("demo") or args.scenario == "oil") and not data["objective_success"]))
 
 
 if __name__ == "__main__":

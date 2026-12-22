@@ -90,5 +90,9 @@ enum AIRules
 	AI_RULES_DEMO_HOLD_FIRE,
 	// Recover stalled foot scouts outside their own base and bound ambush deadlines.
 	AI_RULES_HIJACK_REPOSITION,
-	AI_RULES_CURRENT = AI_RULES_HIJACK_REPOSITION
+	// GeneralsX @feature ClaudeCode 21/12/2026 From Janis's Defcon 6 game: capture enemy-held tech instead of
+	// shooting it, replace a lost builder before other spending, take uncontested supplies when dry, and
+	// keep hackers spread out behind the base.
+	AI_RULES_CAPTURE_BUILDER_HACKERS,
+	AI_RULES_CURRENT = AI_RULES_CAPTURE_BUILDER_HACKERS
 };

@@ -486,6 +486,7 @@ protected:
 	void queueRushStructure(KindOfType kind, Int goal);
 	Bool queueRushUnit(const char *unitSuffix);
 	void investInSecondaryIncome();
+	void placeHackers();
 	void buildSpecificBuildingNearPosition(const AsciiString &thingName, const Coord3D *location);
 	void rebuildInfluence();
 	void doTactics();

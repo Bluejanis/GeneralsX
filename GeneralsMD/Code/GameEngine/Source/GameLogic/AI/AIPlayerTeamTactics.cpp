@@ -27,6 +27,27 @@ using namespace MaverickAI;
 
 
 // Orders for every unit of every team, from what doTactics saw this pass.
+// GeneralsX @feature ClaudeCode 21/12/2026 Janis: infantry also take enemy buildings worth taking away.
+static Bool captureUpgradeDone(const Player *player)
+{
+	static const UpgradeTemplate *upgrade = TheUpgradeCenter->findUpgrade("Upgrade_InfantryCaptureBuilding");
+	return upgrade && player->hasUpgradeComplete(upgrade);
+}
+
+static Bool worthTaking(const Object *o, Player *player)
+{
+	if (!o->isKindOf(KINDOF_STRUCTURE) || o->isKindOf(KINDOF_TECH_BUILDING) || o->isKindOf(KINDOF_MINE) ||
+	    o->isKindOf(KINDOF_WALK_ON_TOP_OF_WALL) || player->getRelationship(o->getTeam()) != ENEMIES ||
+	    o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || o->testStatus(OBJECT_STATUS_SOLD))
+		return FALSE;
+	if (o->getContain() && o->getContain()->getContainCount() > 0)
+		return FALSE; // A garrison shoots the capturer, and a full Internet Center or tunnel is not ours to take.
+	const BodyModuleInterface *body = o->getBodyModule();
+	if (body && body->getHealth() < 0.25f * body->getMaxHealth())
+		return FALSE;
+	return o->getTemplate()->calcCostToBuild(o->getControllingPlayer()) >= 1000;
+}
+
 void AIPlayer::commandTeams(const TacticsScan &scan)
 {
 	const UnsignedInt now = scan.now;
@@ -198,6 +219,9 @@ void AIPlayer::commandTeams(const TacticsScan &scan)
 						if (capture->isActive()) continue;
 					Object *victim = ai->getCurrentVictim();
 					// Give idle/stray capture infantry (including the second Red Guard) a nearby objective.
+					// GeneralsX @feature ClaudeCode 21/12/2026 Janis: with the capture upgrade done, a valuable enemy
+					// building (worth 1000 or more, not garrisoned, not shielded by defenders) is a target too.
+					const Bool takeBuildings = TheGameLogic->followsAIRules(AI_RULES_CAPTURE_BUILDER_HACKERS) && captureUpgradeDone(m_player);
 					if (unit->findSpecialPowerModuleInterface(SPECIAL_INFANTRY_CAPTURE_BUILDING) &&
 					    (!victim || victim->isKindOf(KINDOF_STRUCTURE)))
 					{
@@ -205,7 +229,8 @@ void AIPlayer::commandTeams(const TacticsScan &scan)
 						Object *tech = nullptr;
 						for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 						{
-							if (o->isEffectivelyDead() || !o->isKindOf(KINDOF_TECH_BUILDING) || !o->isKindOf(KINDOF_CAPTURABLE) ||
+							if (o->isEffectivelyDead() || (!o->isKindOf(KINDOF_TECH_BUILDING) && !(takeBuildings && worthTaking(o, m_player))) ||
+							    !o->isKindOf(KINDOF_CAPTURABLE) ||
 							    o->isKindOf(KINDOF_IMMUNE_TO_CAPTURE) || m_player->getRelationship(o->getTeam()) == ALLIES ||
 							    !maverickKnowsAbout(o, me) || TheGameLogic->isNoRushProtected(o, m_player)) continue;
 							const Real d = wingDist(*pos, *o->getPosition());
@@ -220,14 +245,17 @@ void AIPlayer::commandTeams(const TacticsScan &scan)
 						ai->aiIdle(CMD_FROM_AI);
 						continue;
 					}
-					if (victim && victim->isKindOf(KINDOF_TECH_BUILDING) && victim->isKindOf(KINDOF_CAPTURABLE) &&
+					const Bool enemyBuilding = victim && takeBuildings && !victim->isKindOf(KINDOF_TECH_BUILDING) && worthTaking(victim, m_player);
+					if (victim && (victim->isKindOf(KINDOF_TECH_BUILDING) || enemyBuilding) && victim->isKindOf(KINDOF_CAPTURABLE) &&
 					    !victim->isKindOf(KINDOF_IMMUNE_TO_CAPTURE) && unit->findSpecialPowerModuleInterface(SPECIAL_INFANTRY_CAPTURE_BUILDING))
 					{
 						const auto *upgrade = TheUpgradeCenter->findUpgrade("Upgrade_InfantryCaptureBuilding");
 						Real ours, theirs;
 						localGroundPower(m_player, *victim->getPosition(), 420.0f, &ours, &theirs);
+						// Capturing in an enemy base takes seconds standing still: twice their strength nearby.
+						if (enemyBuilding) theirs *= 2.0f;
 						Coord3D approach = maverickComputeOffsetToward(*victim->getPosition(), *pos, 75.0f);
-						if (captureTargetClaimed(victim, unit, m_player) && ai->getCurrentVictim() == victim)
+						if (!enemyBuilding && captureTargetClaimed(victim, unit, m_player) && ai->getCurrentVictim() == victim)
 						{ ai->aiIdle(CMD_FROM_AI); continue; }
 						if (!captureTargetClaimed(victim, unit, m_player) && theirs <= ours && TheAI->pathfinder()->clientSafeQuickDoesPathExist(ai->getLocomotorSet(), pos, &approach))
 						{

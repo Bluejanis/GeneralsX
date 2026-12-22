@@ -22,6 +22,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "MaverickAI.h"
+#include "GameLogic/Module/HackInternetAIUpdate.h"
 
 using namespace MaverickAI;
 
@@ -415,6 +416,84 @@ void AIPlayer::queueNextSupplyCenter()
 	}
 }
 
+// GeneralsX @feature ClaudeCode 21/12/2026 Internet Center first, then spread-out spots behind the base.
+void AIPlayer::placeHackers()
+{
+	Object *center = nullptr;
+	for (Object *o = TheGameLogic->getFirstObject(); o && !center; o = o->getNextObject())
+		if (o->getControllingPlayer() == m_player && o->isKindOf(KINDOF_STRUCTURE) && !o->isEffectivelyDead() &&
+		    !o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) && !o->testStatus(OBJECT_STATUS_SOLD) && o->getContain() &&
+		    strstr(o->getTemplate()->getName().str(), "InternetCenter"))
+			center = o;
+	Int room = center ? center->getContain()->getContainMax() - Int(center->getContain()->getContainCount()) : 0;
+	for (Object *obj = TheGameLogic->getFirstObject(); obj && room > 0; obj = obj->getNextObject())
+		if (obj->getControllingPlayer() == m_player && obj->isKindOf(KINDOF_MONEY_HACKER) && !obj->isEffectivelyDead() &&
+		    !obj->getContainedBy() && obj->getAI() && obj->getAI()->getGoalObject() == center)
+			--room;
+
+	Coord2D away = { 0.0f, 0.0f };
+	Real nearest = 0.0f;
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		Player *player = ThePlayerList->getNthPlayer(i);
+		Coord3D start;
+		if (!player || !player->isPlayerActive() || m_player->getRelationship(player->getDefaultTeam()) != ENEMIES ||
+		    !maverickStartPositionLoc(player->getMpStartIndex(), &start) || !canRebuildBase(player))
+			continue;
+		const Real d = sqr(start.x - m_baseCenter.x) + sqr(start.y - m_baseCenter.y);
+		if (d > 1.0f && (nearest == 0.0f || d < nearest))
+		{
+			nearest = d;
+			away.x = (m_baseCenter.x - start.x) / WWMath::Sqrtf(d);
+			away.y = (m_baseCenter.y - start.y) / WWMath::Sqrtf(d);
+		}
+	}
+
+	Int slot = 0;
+	for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+	{
+		if (obj->getTeam() != m_player->getDefaultTeam() || !obj->isKindOf(KINDOF_MONEY_HACKER) ||
+			obj->isEffectivelyDead() || obj->getContainedBy() || !obj->getAI())
+			continue;
+		AIUpdateInterface *ai = obj->getAI();
+		if (center && ai->getGoalObject() == center)
+			continue;
+		const HackInternetAIInterface *hack = ai->getHackInternetAIInterface();
+		const Bool hacking = hack && hack->isHacking();
+		if (room > 0 && (ai->isIdle() || hacking) && center->getContain()->isValidContainerFor(obj, TRUE))
+		{
+			--room;
+			ai->aiEnter(center, CMD_FROM_AI);
+			if (TheGlobalData->m_aiTrace)
+				printf("GX_HACKER_SPOT %u %d %d -1 %.0f %.0f\n", TheGameLogic->getFrame(), m_player->getPlayerIndex(),
+				       int(obj->getID()), center->getPosition()->x, center->getPosition()->y);
+			continue;
+		}
+		const Int index = slot++;
+		if (!ai->isIdle())
+			continue;
+		if (away.x != 0.0f || away.y != 0.0f)
+		{
+			// Rows of six, 45 apart, starting half the base radius behind the center.
+			const Real behind = clamp(120.0f, 0.5f * m_baseRadius, 300.0f) + 45.0f * (index / 6);
+			const Real side = 45.0f * (index % 6) - 112.5f;
+			Coord3D spot = { m_baseCenter.x + away.x * behind - away.y * side, m_baseCenter.y + away.y * behind + away.x * side, 0.0f };
+			spot.z = TheTerrainLogic->getGroundHeight(spot.x, spot.y);
+			const Real off = sqr(obj->getPosition()->x - spot.x) + sqr(obj->getPosition()->y - spot.y);
+			if (off > sqr(90.0f) && isLocationSafe(&spot, obj->getTemplate()) &&
+			    TheAI->pathfinder()->clientSafeQuickDoesPathExist(ai->getLocomotorSet(), obj->getPosition(), &spot))
+			{
+				ai->aiMoveToPosition(&spot, CMD_FROM_AI);
+				if (TheGlobalData->m_aiTrace)
+					printf("GX_HACKER_SPOT %u %d %d %d %.0f %.0f\n", TheGameLogic->getFrame(), m_player->getPlayerIndex(),
+					       int(obj->getID()), index, spot.x, spot.y);
+				continue;
+			}
+		}
+		ai->aiHackInternet(CMD_FROM_AI);
+	}
+}
+
 // GeneralsX @feature Codex 16/12/2026 Reinvest in a faction's renewable income as the match progresses.
 void AIPlayer::investInSecondaryIncome()
 {
@@ -426,12 +505,21 @@ void AIPlayer::investInSecondaryIncome()
 		return;
 
 	// A production exit or an evacuation can leave a hacker idle.
-	for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+	// GeneralsX @feature ClaudeCode 21/12/2026 Janis: hackers hacked where they left the barracks, often at the
+	// front (on average 400-650 from the base center in his Defcon 6 game), and died there. Now the Internet
+	// Center is filled first, field hackers included; the rest walk to spots spread out behind the base, on
+	// the side away from the nearest enemy base, and hack there.
+	if (!TheGameLogic->followsAIRules(AI_RULES_CAPTURE_BUILDER_HACKERS) || !isMaverickAI())
 	{
-		if (obj->getTeam() == m_player->getDefaultTeam() && obj->isKindOf(KINDOF_MONEY_HACKER) &&
-			!obj->isEffectivelyDead() && !obj->getContainedBy() && obj->getAI() && obj->getAI()->isIdle())
-			obj->getAI()->aiHackInternet(CMD_FROM_AI);
+		for (Object *obj = TheGameLogic->getFirstObject(); obj; obj = obj->getNextObject())
+		{
+			if (obj->getTeam() == m_player->getDefaultTeam() && obj->isKindOf(KINDOF_MONEY_HACKER) &&
+				!obj->isEffectivelyDead() && !obj->getContainedBy() && obj->getAI() && obj->getAI()->isIdle())
+				obj->getAI()->aiHackInternet(CMD_FROM_AI);
+		}
 	}
+	else
+		placeHackers();
 
 	const auto isIncomeStructure = [](const ThingTemplate *tmpl) {
 		return tmpl->isKindOf(KINDOF_FS_BLACK_MARKET) || tmpl->isKindOf(KINDOF_FS_SUPPLY_DROPZONE);

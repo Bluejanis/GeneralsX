@@ -50,6 +50,33 @@ void AIPlayer::doAdaptiveEconomy()
 	if( !m_influence.isBuilt() )
 		rebuildInfluence();
 
+	// GeneralsX @feature ClaudeCode 21/12/2026 Janis's Defcon 6 game: the Infantry General lost its only dozer at
+	// 25:34 and spent the next twelve minutes' money on hackers and units, so it never built again. Without a
+	// builder, and with a building that can make one, a new dozer comes before secondary income and counters.
+	if (TheGameLogic->followsAIRules(AI_RULES_CAPTURE_BUILDER_HACKERS) && isMaverickAI() && !TheGameLogic->isInSinglePlayerGame() &&
+	    m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_DOZER), KINDOFMASK_NONE) == 0)
+	{
+		const ThingTemplate *dozer = nullptr;
+		for (const ThingTemplate *t = TheThingFactory->firstTemplate(); t && !dozer; t = t->friend_getNextTemplate())
+			if (t->isKindOf(KINDOF_DOZER) && m_player->canBuild(t) && findFactory(t, true) != nullptr)
+				dozer = t;
+		if (dozer)
+		{
+			queueDozer();
+			const Bool affordable = m_player->getMoney()->countMoney() >= UnsignedInt(dozer->calcCostToBuild(m_player));
+			if (TheGlobalData->m_aiTrace)
+				printf("GX_BUILDER_REPLACE %u %d %u %d %d\n", TheGameLogic->getFrame(), m_player->getPlayerIndex(),
+				       m_player->getMoney()->countMoney(), int(dozerInQueue()), int(affordable));
+			// Short of its price, cheaper income such as hackers still comes first.
+			if (affordable)
+			{
+				if (adaptive)
+					m_strategy = "Replacing builder";
+				return;
+			}
+		}
+	}
+
 	if( !TheGameLogic->isInSinglePlayerGame() && !isSavingForSupplyCenter() && isOutOfSupplies() )
 		queueNextSupplyCenter();
 	if( isSavingForSupplyCenter() )

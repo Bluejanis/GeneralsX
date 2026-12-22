@@ -4558,6 +4558,39 @@ Bool AIUpdateInterface::canAutoAcquireWhileStealthed() const
 }
 
 
+// GeneralsX @feature ClaudeCode 21/12/2026 Janis's Defcon 6 game: the Infantry General's wave shot an oil
+// derrick its own MiniGunners were sent to capture. A Maverick player that can capture leaves an enemy's
+// capturable tech building to its capturers; one garrisoned and shooting back stays a target.
+static Bool leaveTechForCapture(const Object *unit, const Object *target)
+{
+	if (!target || !target->isKindOf(KINDOF_TECH_BUILDING) || !target->isKindOf(KINDOF_CAPTURABLE) ||
+	    target->isKindOf(KINDOF_IMMUNE_TO_CAPTURE) || target->isEffectivelyDead() ||
+	    !TheGameLogic->followsAIRules(AI_RULES_CAPTURE_BUILDER_HACKERS))
+		return FALSE;
+	const Player *player = unit->getControllingPlayer();
+	if (!player || !player->isMaverickAIPlayer() || player->getRelationship(target->getTeam()) != ENEMIES)
+		return FALSE;
+	if (const ContainModuleInterface *contain = target->getContain())
+		if (contain->getContainCount() > 0)
+			return FALSE;
+	static const UpgradeTemplate *capture = TheUpgradeCenter->findUpgrade("Upgrade_InfantryCaptureBuilding");
+	return capture && player->hasUpgradeComplete(capture);
+}
+
+namespace
+{
+class PartitionFilterLeaveTechForCapture : public PartitionFilter
+{
+	const Object *m_unit;
+public:
+	explicit PartitionFilterLeaveTechForCapture(const Object *unit) : m_unit(unit) {}
+	virtual Bool allow(Object *other) override { return !leaveTechForCapture(m_unit, other); }
+#if defined(RTS_DEBUG)
+	virtual const char* debugGetName() override { return "PartitionFilterLeaveTechForCapture"; }
+#endif
+};
+}
+
 //----------------------------------------------------------------------------------------------
 /**
  * Return the next object that our mood suggests we should attack.
@@ -4579,6 +4612,12 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 	if (obj->testStatus(OBJECT_STATUS_IS_USING_ABILITY)) {
 		return nullptr;  // we are doing a special ability.  Shouldn't auto-acquire a target at this time.  jba.
 	}
+	// A Maverick capturer on its way stays on the capture: acquiring a target would replace the order.
+	if (TheGameLogic->followsAIRules(AI_RULES_CAPTURE_BUILDER_HACKERS) && obj->getControllingPlayer() &&
+	    obj->getControllingPlayer()->isMaverickAIPlayer())
+		if (const SpecialAbilityUpdate *capture = obj->findSpecialAbilityUpdate(SPECIAL_INFANTRY_CAPTURE_BUILDING))
+			if (capture->isActive())
+				return nullptr;
 
 	const AIUpdateModuleData* d = getAIUpdateModuleData();
 
@@ -4651,6 +4690,8 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 			}
 		}
 
+		if (leaveTechForCapture(obj, teamVictim))
+			teamVictim = nullptr;
 		if (teamVictim && getAttitude()>=ATTITUDE_NORMAL)
 			return teamVictim;
 	}
@@ -4736,7 +4777,10 @@ Object* AIUpdateInterface::getNextMoodTarget( Bool calledByAI, Bool calledDuring
 		flags |= AI::UNFOGGED;
 	}
 
-	Object *newVictim = TheAI->findClosestEnemy(obj, rangeToFindWithin, flags, getAttackInfo());
+	PartitionFilterLeaveTechForCapture leaveTech(obj);
+	const Bool leavesTech = TheGameLogic->followsAIRules(AI_RULES_CAPTURE_BUILDER_HACKERS) &&
+	    obj->getControllingPlayer() && obj->getControllingPlayer()->isMaverickAIPlayer();
+	Object *newVictim = TheAI->findClosestEnemy(obj, rangeToFindWithin, flags, getAttackInfo(), leavesTech ? &leaveTech : nullptr);
 
 /*
 DEBUG_LOG(("GNMT frame %d: %s %08lx (con %s %08lx) uses range %f, flags %08lx, %s finds %s %08lx",
