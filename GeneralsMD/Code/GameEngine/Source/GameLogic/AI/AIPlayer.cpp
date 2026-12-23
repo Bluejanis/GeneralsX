@@ -2106,6 +2106,18 @@ Bool AIPlayer::selectTeamToBuild()
 
 		const UnsignedInt now = TheGameLogic->getFrame();
 		const Bool earlyRushWindow = (now < (UnsignedInt)(240 * LOGICFRAMES_PER_SECOND));
+		// GeneralsX @feature ClaudeCode 23/12/2026 Janis: from the counter-army rule on, teams answer the money worth of
+		// the remembered enemy army we have no counter for; later, artillery for the known defences.
+		const Bool counterArmy = TheGameLogic->followsAIRules(AI_RULES_COUNTER_ARMY);
+		const CounterNeeds needs = counterArmy ? counterNeeds() : CounterNeeds();
+		// The remembered army counts too, not only what is in sight; a kind is only answered while it still outweighs
+		// our counters by $1.5k or more. (Bonuses growing with the gap made AA and anti-tank teams win every pick.)
+		if (counterArmy)
+		{
+			enemyAir = needs.air >= 1500.0f ? max(enemyAir, needs.aircraft) : 0;
+			enemyArmor = needs.armor >= 1500.0f ? max(enemyArmor, needs.vehicles) : 0;
+			enemyInfantry = needs.infantry >= 1500.0f ? max(enemyInfantry, needs.foot) : 0;
+		}
 		// GeneralsX @feature Bluejanis 18/12/2026 Stealth GLA masses Quad Cannons: they hold air and infantry alike.
 		const Bool massQuads = TheGameLogic->followsAIRules(AI_RULES_MASS_STRIKES) && m_player->getSide() == "GLAStealthGeneral";
 		const Bool fieldFixes = TheGameLogic->followsAIRules(AI_RULES_FIELD_FIXES);
@@ -2147,7 +2159,9 @@ Bool AIPlayer::selectTeamToBuild()
 					else if (!ut->isKindOf(KINDOF_CAN_ATTACK) && myDetectors >= 1)
 						score -= 35;
 				}
-				if (!ut->isKindOf(KINDOF_AIRCRAFT) && maverickTemplateMaxWeaponRange(ut) >= 300.0f && myCombatGround >= 3 && myLongRangeSiege < 3)
+				if (needs.siege > 0 && maverickIsArtilleryTemplate(ut))
+					score += min(60, 30 + 8 * needs.siege) * units;
+				else if (!ut->isKindOf(KINDOF_AIRCRAFT) && maverickTemplateMaxWeaponRange(ut) >= 300.0f && myCombatGround >= 3 && myLongRangeSiege < 3)
 					score += 35 * units;
 				if (maverickTemplatePreferredAgainst(ut, KINDOF_VEHICLE) && enemyArmor >= 3)
 					score += 20 * units;
@@ -4056,7 +4070,7 @@ void AIPlayer::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 21;
+	XferVersion currentVersion = 22;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -4416,6 +4430,20 @@ void AIPlayer::xfer( Xfer *xfer )
 		{
 			xfer->xferCoord3D(&spot.point);xfer->xferUnsignedInt(&spot.frame);
 		}
+	}
+	if (version >= 22)
+	{
+		for (ArmySighting &seen : m_sightings)
+		{
+			xfer->xferObjectID(&seen.id);
+			xfer->xferInt(&seen.owner);
+			xfer->xferReal(&seen.value);
+			xfer->xferCoord3D(&seen.pos);
+			xfer->xferUnsignedInt(&seen.seen);
+			xfer->xferUnsignedInt(&seen.kinds);
+		}
+		xfer->xferInt(&m_wavesHeld);
+		xfer->xferUnsignedInt(&m_waveHeldFrame);
 	}
 }
 

@@ -493,11 +493,14 @@ void AIPlayer::commandTeams(const TacticsScan &scan)
 					continue;
 
 				// GeneralsX @feature fbraz3 01/12/2026 Dynamic mobile defense around threatened supplies/dozers (prioritized over raids)
-				if( threatenedRaider != nullptr && defendersSent < 4 && ai->isIdle() && hpRatio >= 0.55f &&
+				// GeneralsX @feature ClaudeCode 23/12/2026 Janis: from the home-defence rule on, whatever is at home defends:
+				// no cap of four, damaged units too, wherever in the base they stand.
+				const Bool allDefend = TheGameLogic->followsAIRules( AI_RULES_HOME_DEFENDS_ALL ) && adaptive;
+				if( threatenedRaider != nullptr && (allDefend || defendersSent < 4) && ai->isIdle() && hpRatio >= (allDefend ? 0.3f : 0.55f) &&
 					!isPureAASupport && unit->isKindOf( KINDOF_CAN_ATTACK ) && distHomeSqr <= sqr( m_baseRadius * 2.5f ) )
 				{
 					const Real dRaiderSqr = sqr( pos->x - threatenedRaider->getPosition()->x ) + sqr( pos->y - threatenedRaider->getPosition()->y );
-					if( dRaiderSqr <= sqr( 1200.0f ) && unit->isAbleToAttack() &&
+					if( (allDefend || dRaiderSqr <= sqr( 1200.0f )) && unit->isAbleToAttack() &&
 						unit->getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, threatenedRaider, CMD_FROM_AI ) >= ATTACKRESULT_POSSIBLE_AFTER_MOVING )
 					{
 						ai->aiAttackObject( threatenedRaider, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );

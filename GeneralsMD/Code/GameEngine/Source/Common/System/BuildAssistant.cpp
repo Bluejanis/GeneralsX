@@ -354,8 +354,12 @@ Object *BuildAssistant::buildObjectNow( Object *constructorObject, const ThingTe
 	{
 		// totally bogus. We tried to move our units out of the way, but they wouldn't.
 		// Chode-boys.
-		// GeneralsX @feature ClaudeCode 22/12/2026 Unless it was set up to play without cheats.
-		if (owningPlayer->getPlayerType()==PLAYER_HUMAN || !owningPlayer->allowsAICheats()) {
+		// GeneralsX @feature ClaudeCode 22/12/2026 Unless it was set up to play without cheats. From the start-base rule
+		// on that only holds for a site a dozer lays: the AI swaps its starting Command Center at frame 0 with no
+		// constructor, and an enemy spy drone on the spot left a no-cheats AI without a base.
+		const Bool fairSite = !owningPlayer->allowsAICheats() &&
+			(constructorObject != nullptr || !TheGameLogic->followsAIRules(AI_RULES_NO_CHEATS_START_BASE));
+		if (owningPlayer->getPlayerType()==PLAYER_HUMAN || fairSite) {
 			return nullptr;	// ai gets to cheat.  jba.
 		}
 	}

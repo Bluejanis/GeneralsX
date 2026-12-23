@@ -132,6 +132,8 @@ public:
 	void setRushSlot(Int slot, Bool rush) { if (slot >= 0 && slot < MAX_SLOTS) m_rushSlots[slot] = rush; }
 	virtual ~NGMPGame();
 	virtual void reset(void);
+	// Back in the same lobby after a match: everyone confirms the next one afresh.
+	void onReturnFromMatch();
 
 	bool HasCommittedOutcome() const { return m_bHasCommittedOutcome; }
 	bool IsCommittingOutcome() const { return m_bCommittingOutcome; }

@@ -207,6 +207,9 @@ public:
 	void setRushAI(Bool isRush) { m_isRushAI = isRush; }
 	// GeneralsX @feature ClaudeCode 22/12/2026 Off for an AI set up in the lobby to play without cheats.
 	Bool hasAICheats() const { return m_aiCheats; }
+	Real attackThreat(const Object *target) const;	///< defences and remembered enemy army a wave on it must beat
+	Real groundForce() const;	///< our ground army by cost and health
+	Real readyForce(const Coord3D &target) const;	///< what would fight there: idle healthy units, and those near it
 	void setAICheats(Bool aiCheats) { m_aiCheats = aiCheats; }
 	void noteBunkerBusterImpact(ObjectID target, ObjectID launcher);
 	void followBunkerBusterSurvivors(ObjectID target, ObjectID launcher, const ObjectID *survivors, Int count);
@@ -468,6 +471,16 @@ protected:
 	ObjectID m_earlyFootRevealActor=INVALID_ID;
 	UnsignedInt m_earlyFootRetreatUntil=0;
 	UnsignedInt m_garrisonClearerOrdered=0;	///< last clearer trained for a garrison (not saved: every PC resets it alike)
+	// A Chinook combat drop on a garrison in progress (not saved either: a loaded game just starts a new one).
+	ObjectID m_dropChinook=INVALID_ID, m_dropTarget=INVALID_ID;
+	UnsignedInt m_dropStart=0, m_dropUntil=0;
+	Bool m_dropLaunched=FALSE;
+	void clearGarrisonsFromAir(Object **garrisons, Int count, const Bool *threatening);
+	// Dying nuclear tanks sent into enemies (not saved: the order itself is in the unit's AI).
+	ObjectID m_blastTank[8] = {};
+	UnsignedInt m_blastUntil[8] = {};
+	void driveNuclearTanks(UnsignedInt now);
+	Bool isBlastTank(ObjectID id) const;
 	FootVisit m_earlyFootRevealed[4]{};
 	// Where raid cars were shot at, kept clear of for a while.
 	FootVisit m_raidHitSpots[6]{};
@@ -531,6 +544,25 @@ protected:
 	void doTactics();
 	void commandTeams(const MaverickAI::TacticsScan &scan);
 	void useIdleArmy(const MaverickAI::TacticsScan &scan);
+	// The enemy army as last seen: units out of sight still count until they die or five minutes pass.
+	enum SightingKind { SEEN_VEHICLE = 1, SEEN_INFANTRY = 2, SEEN_AIRCRAFT = 4, SEEN_ARTILLERY = 8, SEEN_ANTI_AIR_ONLY = 16 };
+	struct ArmySighting
+	{
+		ObjectID id = INVALID_ID;
+		Int owner = -1;
+		Real value = 0;
+		Coord3D pos = {};
+		UnsignedInt seen = 0;
+		UnsignedInt kinds = 0;
+	};
+	enum { armySightings = 96 };
+	ArmySighting m_sightings[armySightings] = {};
+	void rememberEnemyArmy(UnsignedInt now);
+	Real rememberedArmy(Int owner, const Coord3D *nearPos, Real radius, UnsignedInt kinds) const;
+	struct CounterNeeds { Real armor = 0, infantry = 0, air = 0; Int siege = 0, vehicles = 0, foot = 0, aircraft = 0; };
+	CounterNeeds counterNeeds() const;
+	Int m_wavesHeld = 0;	///< clock waves held back in a row for being too weak
+	UnsignedInt m_waveHeldFrame = 0;
 	void doRetreats();
 	void doCapture();
 	void doHijack();

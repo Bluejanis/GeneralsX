@@ -1754,6 +1754,11 @@ void WOLGameSetupMenuInit( WindowLayout *layout, void *userData )
 	hostSlot->setAccept();
 
 #if defined(SAGE_USE_NGMP)
+	// GeneralsX @bugfix ClaudeCode 23/12/2026 Janis: NGMP comes back from a match into the same lobby (GameSpy's
+	// staging room above never starts), so this is where the last match's state ends.
+	const Bool returnedFromMatch = TheNGMPGame && TheNGMPGame->isGameInProgress();
+	if (returnedFromMatch)
+		TheNGMPGame->onReturnFromMatch();
 	if (TheNGMPGame) {
 		TheNGMPGame->enterGame();
 	}
@@ -1772,6 +1777,14 @@ void WOLGameSetupMenuInit( WindowLayout *layout, void *userData )
 		if (TheNGMPGame) {
 			TheNGMPGame->SyncWithLobby(pLobbyInterface->GetCurrentLobby());
 			TheNGMPGame->UpdateSlotsFromCurrentLobby();
+		}
+		// The server keeps a guest's accept from the last match: a new one is accepted anew.
+		if (returnedFromMatch && !TheNGMPGame->amIHost())
+		{
+			if (GameSlot *localSlot = TheNGMPGame->getSlot(TheNGMPGame->getLocalSlotNum()))
+				localSlot->unAccept();
+			if (std::shared_ptr<WebSocket> pWS = NGMP_OnlineServicesManager::GetWebSocket())
+				pWS->SendData_MarkReady(false);
 		}
 	}
 	NGMP_OnlineServicesManager::getInstance().ensureWebSocketConnected();

@@ -35,9 +35,13 @@ void AIPlayer::useIdleArmy(const TacticsScan &scan)
 	    !m_baseCenterSet || now / period == (now - LOGICFRAMES_PER_SECOND / 2) / period)
 		return;
 	const Int me = scan.me;
+	// From the home-defence rule on, whatever is at home goes for a fight in the base, damaged or not.
+	const Bool allDefend = TheGameLogic->followsAIRules(AI_RULES_HOME_DEFENDS_ALL);
+	const Real homeFightSqr = sqr(m_baseRadius * 2.5f);
 
 	// The waiting units: healthy, idle, at home and not kept for a job.
 	Object *idle[48];
+	Bool fit[48];
 	Int idleCount = 0;
 	Real idlePower = 0.0f;
 	const Real homeSqr = sqr(m_baseRadius * 2.0f);
@@ -55,10 +59,11 @@ void AIPlayer::useIdleArmy(const TacticsScan &scan)
 			continue;
 		const BodyModuleInterface *body = o->getBodyModule();
 		const Real hp = body && body->getMaxHealth() > 0 ? WWMath::Div_Safe(body->getHealth(), body->getMaxHealth(), 1.0f) : 1.0f;
-		if (hp < 0.7f)
+		if (hp < (allDefend ? 0.3f : 0.7f))
 			continue;
+		fit[idleCount] = hp >= 0.7f;
 		idle[idleCount++] = o;
-		if (maverickGroundReach(o) > 0.0f)
+		if (maverickGroundReach(o) > 0.0f && hp >= 0.7f)
 			idlePower += Real(o->getTemplate()->calcCostToBuild(m_player)) * hp;
 	}
 	if (idleCount == 0)
@@ -73,13 +78,22 @@ void AIPlayer::useIdleArmy(const TacticsScan &scan)
 	for (Object *o = TheGameLogic->getFirstObject(); o && seenCount < 16; o = o->getNextObject())
 	{
 		const Player *owner = o->getControllingPlayer();
-		if (!owner || o->isEffectivelyDead() || o->isContained() || !o->getAI() || o->isKindOf(KINDOF_AIRCRAFT) ||
-		    (owner != m_player && m_player->getRelationship(o->getTeam()) != ALLIES))
+		if (!owner || o->isEffectivelyDead() || o->isContained() || !o->getAI() || o->isKindOf(KINDOF_AIRCRAFT))
 			continue;
 		const Object *victim = o->getAI()->getCurrentVictim();
-		if (!victim || victim->isKindOf(KINDOF_AIRCRAFT) || m_player->getRelationship(victim->getTeam()) != ENEMIES)
+		const Coord3D *spot = nullptr;
+		if (owner == m_player || m_player->getRelationship(o->getTeam()) == ALLIES)
+		{
+			if (victim && !victim->isKindOf(KINDOF_AIRCRAFT) && m_player->getRelationship(victim->getTeam()) == ENEMIES)
+				spot = victim->getPosition();
+		}
+		// A raider shooting at our base, even where nothing of ours shoots back.
+		else if (allDefend && victim && victim->getControllingPlayer() == m_player && m_player->getRelationship(o->getTeam()) == ENEMIES &&
+		         wingDist(*o->getPosition(), m_baseCenter) <= homeFightSqr && maverickKnowsAbout(o, me))
+			spot = o->getPosition();
+		if (!spot)
 			continue;
-		const Coord3D &pos = *victim->getPosition();
+		const Coord3D &pos = *spot;
 		Bool known = FALSE;
 		for (Int i = 0; i < seenCount && !known; ++i)
 			known = wingDist(seen[i], pos) < sqr(350.0f);
@@ -91,8 +105,9 @@ void AIPlayer::useIdleArmy(const TacticsScan &scan)
 			continue;
 		Real ours, theirs;
 		localGroundPower(m_player, pos, 600.0f, &ours, &theirs);
-		// Lost already even with our help, or nothing there that needs us.
-		if (theirs <= 0.0f || ours + idlePower < theirs * 0.9f)
+		// Lost already even with our help, or nothing there that needs us. The base itself is always defended.
+		const Bool home = allDefend && d <= homeFightSqr;
+		if (theirs <= 0.0f || (!home && ours + idlePower < theirs * 0.9f))
 			continue;
 		// A unit or two crossing the map only trickles in; near home every unit counts.
 		if (d > sqr(m_baseRadius * 3.0f) && idlePower < max(2500.0f, theirs * 0.25f))
@@ -104,8 +119,9 @@ void AIPlayer::useIdleArmy(const TacticsScan &scan)
 	}
 	if (haveFight)
 	{
+		const Bool homeFight = allDefend && fightSqr <= homeFightSqr;
 		for (Int i = 0; i < idleCount; ++i)
-			if (maverickGroundReach(idle[i]) > 0.0f)
+			if (maverickGroundReach(idle[i]) > 0.0f && (fit[i] || homeFight))
 				idle[i]->getAI()->aiAttackMoveToPosition(&fight, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 		m_strategy = "Joining the fight";
 		if (TheGlobalData->m_aiTrace)
@@ -153,7 +169,7 @@ void AIPlayer::useIdleArmy(const TacticsScan &scan)
 	for (Int i = 0; i < idleCount; ++i)
 	{
 		Object *o = idle[i];
-		if (wingDist(*o->getPosition(), post) < sqr(180.0f))
+		if (!fit[i] || wingDist(*o->getPosition(), post) < sqr(180.0f))
 			continue;
 		// Spread them a little, side by side across the front.
 		const Real side = Real((i % 7) - 3) * 45.0f;
@@ -163,7 +179,10 @@ void AIPlayer::useIdleArmy(const TacticsScan &scan)
 		spot.z = TheTerrainLogic->getGroundHeight(spot.x, spot.y);
 		if (!TheAI->pathfinder()->clientSafeQuickDoesPathExist(o->getAI()->getLocomotorSet(), o->getPosition(), &spot))
 			continue;
-		o->getAI()->aiMoveToPosition(&spot, CMD_FROM_AI);
+		if (allDefend)
+			o->getAI()->aiAttackMoveToPosition(&spot, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+		else
+			o->getAI()->aiMoveToPosition(&spot, CMD_FROM_AI);
 		++moved;
 	}
 	if (moved && TheGlobalData->m_aiTrace)

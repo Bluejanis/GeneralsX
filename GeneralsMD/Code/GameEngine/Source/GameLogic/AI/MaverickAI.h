@@ -101,6 +101,9 @@ struct OffensivePlan
 	Bool shared = FALSE;
 	Bool staging = FALSE;
 	Bool launch = FALSE;
+	Bool early = FALSE;	///< launched off the clock, our side being much stronger
+	Real force = 0.0f;	///< our side's ground army (from the whole-army weighing on)
+	Real threat = 0.0f;	///< what a wave on the target has to beat
 };
 
 // What doTactics saw this pass, for commandTeams.
@@ -153,6 +156,7 @@ Real maverickScoreTarget( const Object *attacker, const Object *enemy );
 Bool maverickIsPureAASupport( const Object *unit );
 Bool maverickInTeamArray( const Team *team, const Team *const *arr, Int count );
 Bool maverickIsLongRangeSiege( const Object *unit );
+Bool maverickIsArtilleryTemplate( const ThingTemplate *tmpl );
 Bool maverickIsHeavyFrontliner( const Object *unit );
 Bool maverickIsBound( Object *unit );
 Bool maverickIsMobileAA( Object *unit );

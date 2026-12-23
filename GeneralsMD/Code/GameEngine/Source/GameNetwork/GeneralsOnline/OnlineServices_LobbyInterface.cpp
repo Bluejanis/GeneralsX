@@ -145,8 +145,8 @@ void NGMP_OnlineServices_LobbyInterface::UpdateCurrentLobby_ForceReady()
 		}
 		else
 		{
-			GameSpyStagingRoom* room = TheGameSpyInfo ? TheGameSpyInfo->getCurrentStagingRoom() : nullptr;
-			GameSlot* pLocalSlot = room ? room->getSlot(room->getLocalSlotNum()) : nullptr;
+			// GeneralsX @bugfix ClaudeCode 23/12/2026 Janis: the lobby's own slots, not GameSpy's staging room, hold the accept.
+			GameSlot* pLocalSlot = TheNGMPGame ? TheNGMPGame->getSlot(TheNGMPGame->getLocalSlotNum()) : nullptr;
 			if (pLocalSlot != nullptr)
 			{
 				pWS->SendData_MarkReady(pLocalSlot->isAccepted());

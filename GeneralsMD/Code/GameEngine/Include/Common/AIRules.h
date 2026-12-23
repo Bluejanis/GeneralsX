@@ -210,5 +210,37 @@ enum AIRules
 	// closest); a single unit only joins one near home. Otherwise they wait at the front of the base, behind its
 	// defences on the side of the nearest enemy, ready for the next wave or defence.
 	AI_RULES_ARMY_NEVER_IDLE,
-	AI_RULES_CURRENT = AI_RULES_ARMY_NEVER_IDLE
+	// GeneralsX @feature ClaudeCode 23/12/2026 Janis: whatever is at home defends it. Every idle unit within reach of
+	// the base goes for a raid there, damaged ones too, with no cap of four and no "can we still win" check; units
+	// waiting at the front of the base get there fighting.
+	AI_RULES_HOME_DEFENDS_ALL,
+	// GeneralsX @feature ClaudeCode 23/12/2026 Janis: attack timing weighed against the enemy's whole army. The AI
+	// remembers the enemy units it has seen; a wave goes early when our side has 1.3x the target's defences plus the
+	// owner's remembered army (and others near the target), and a wave on the clock with less than 0.6x waits,
+	// twice at most.
+	AI_RULES_WEIGH_WHOLE_ARMY,
+	// GeneralsX @feature ClaudeCode 23/12/2026 Janis: counters for the army the enemy has, in money rather than unit
+	// counts and from the remembered army rather than only what is in sight now: anti-tank for tanks, anti-infantry
+	// for infantry, anti-air for aircraft, both for the trained units and the teams chosen.
+	AI_RULES_COUNTER_ARMY,
+	// GeneralsX @feature ClaudeCode 23/12/2026 Janis: later attacks need artillery against the fixed defences. From
+	// minute 10 the AI keeps one long-range artillery unit for every two known enemy defences (two to six), and its
+	// artillery goes with the wave instead of staying home as reserve.
+	AI_RULES_LATE_ARTILLERY,
+	// GeneralsX @feature ClaudeCode 23/12/2026 Janis: buildings can be cleared from the air too. A Stealth Fighter with
+	// Bunker Busters takes a garrison that shoots our army (one jet per building, not into more than one anti-air
+	// gun), and the AI researches the Bunker Busters for it; a Chinook picks up three to five idle infantry near it
+	// and combat-drops them into such a building where no anti-air guards it.
+	AI_RULES_BUSTERS_AND_DROPS,
+	// GeneralsX @bugfix ClaudeCode 23/12/2026 Janis: on Free Fire Zone the AI without cheats had no base all game. A
+	// skirmish AI swaps its starting Command Center for the one in its build list at frame 0, and an ally's spy drone
+	// stood on the spot; without cheats a blocked site was refused, so it never got one. Only buildings a dozer or
+	// worker puts down are refused now; the starting base and script-built buildings go up as for everyone.
+	AI_RULES_NO_CHEATS_START_BASE,
+	// GeneralsX @feature ClaudeCode 23/12/2026 Janis: the Nuke general's tanks blow up when they die (until Isotope
+	// Stability), which kills supply trucks and GLA workers next to them. A Rush AI playing Nuke rushes with
+	// Battlemasters, and a nuclear tank about to die drives into the enemy group or supply truck nearest it rather
+	// than retreating, where no own or allied units would share the blast.
+	AI_RULES_NUCLEAR_TANK_BLAST,
+	AI_RULES_CURRENT = AI_RULES_NUCLEAR_TANK_BLAST
 };

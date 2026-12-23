@@ -132,8 +132,29 @@ static OffensivePlan planOffensive(Player *player, UnsignedInt now)
 		}
 		if (units >= 6) { axis.x = (axis.x + sum.x / units) * 0.5f; axis.y = (axis.y + sum.y / units) * 0.5f; }
 	}
-	if (!plan.launch && !plan.staging && !(adaptiveAxes && force >= 6500.0f))
+	// From the whole-army weighing on, our side's army counts against the target's defences and the enemy's army.
+	const Bool weighed = TheGameLogic->followsAIRules(AI_RULES_WEIGH_WHOLE_ARMY);
+	const AIPlayer *self = player->getComputerController();
+	Real teamForce = 0.0f;
+	if (weighed && self)
+		for (Int i = 0; i < count; ++i)
+		{
+			const AIPlayer *controller = allies[i]->getComputerController();
+			if (allies[i] == player || (plan.shared && controller && controller->isMaverickAI()))
+				teamForce += controller ? controller->groundForce() : 0.0f;
+		}
+	if (!plan.launch && !plan.staging && !(adaptiveAxes && (weighed ? teamForce >= 3000.0f : force >= 6500.0f)))
 		return plan;
+	const auto teamReady = [&](const Coord3D &at) {
+		Real ready = 0.0f;
+		for (Int i = 0; i < count; ++i)
+		{
+			const AIPlayer *controller = allies[i]->getComputerController();
+			if (controller && (allies[i] == player || (plan.shared && controller->isMaverickAI())))
+				ready += controller->readyForce(at);
+		}
+		return ready;
+	};
 
 	// Defended approaches cost more. Group scouts only share targets their side has actually seen.
 	Object *guards[64];
@@ -181,7 +202,8 @@ static OffensivePlan planOffensive(Player *player, UnsignedInt now)
 			value -= min(1400.0f, theirs * 0.18f);
 			if (target->isKindOf(KINDOF_FS_AIRFIELD) || target->isKindOf(KINDOF_FS_WARFACTORY)) value += 350.0f;
 			if (force > 2.0f * theirs && force >= 6500.0f) value += 250.0f;
-			if (!plan.launch && !plan.staging && (force <= 1.7f * theirs || value < 450.0f)) continue;
+			if (!plan.launch && !plan.staging && (weighed ? value < 450.0f || (value > best && self &&
+			    teamReady(p) < 1.3f * self->attackThreat(target)) : force <= 1.7f * theirs || value < 450.0f)) continue;
 			if (front && value > best)
 			{
 				const Coord3D approach = maverickComputeOffsetToward(p, *front->getPosition(), 140.0f);
@@ -204,7 +226,12 @@ static OffensivePlan planOffensive(Player *player, UnsignedInt now)
 	{
 		const Coord3D &target = *plan.target->getPosition();
 		if (adaptiveAxes && !plan.launch && !plan.staging)
-			plan.launch = TRUE;
+			plan.launch = plan.early = TRUE;
+		if (weighed && self)
+		{
+			plan.force = teamReady(target);
+			plan.threat = self->attackThreat(plan.target);
+		}
 		plan.rally = maverickComputeOffsetToward(adaptiveAxes ? axis : center, target, 220.0f);
 		plan.rally.z = TheTerrainLogic->getGroundHeight(plan.rally.x, plan.rally.y);
 	}
@@ -293,6 +320,8 @@ void AIPlayer::doTactics()
 	if( --m_tacticsTimer > 0 )
 		return;
 	m_tacticsTimer = LOGICFRAMES_PER_SECOND / 2;
+	rememberEnemyArmy( now );
+	driveNuclearTanks( now );
 
 	const Real homeRadiusSqr = sqr( m_baseRadius * 1.25f );
 	const Int me = m_player->getPlayerIndex();
@@ -532,8 +561,36 @@ void AIPlayer::doTactics()
 	const Bool joint = plan.shared;
 	const UnsignedInt waveDelay = (push ? 45u : joint ? 20u : rushOpening ? 20u :
 		adaptive ? 54u + 6u * openingStyle(m_player) : 75u) * LOGICFRAMES_PER_SECOND;
-	if( !TheGameLogic->isNoRushActive() && !defendingHome && now >= waveStart && (!joint || plan.launch) &&
-		(m_maverickLastRushFrame == 0 || now - m_maverickLastRushFrame >= waveDelay) )
+	Bool waveDue = (!joint || plan.launch) && (m_maverickLastRushFrame == 0 || now - m_maverickLastRushFrame >= waveDelay);
+	// GeneralsX @feature ClaudeCode 23/12/2026 Janis: the clock gathers one big wave, but it should not throw one away
+	// or wait while our side is far stronger. A wave goes early with 1.3x what it has to beat; a clock wave with less
+	// than 0.6x of it waits, twice at most, so the AI still attacks against a much stronger enemy.
+	if (adaptive && !rushOpening && !push && plan.target && TheGameLogic->followsAIRules(AI_RULES_WEIGH_WHOLE_ARMY) &&
+	    !TheGameLogic->isNoRushActive() && !defendingHome && now >= waveStart)
+	{
+		const UnsignedInt second = LOGICFRAMES_PER_SECOND;
+		if (plan.early)
+			waveDue = m_maverickLastRushFrame == 0 || now - m_maverickLastRushFrame >= 25u * second;
+		else if (waveDue && now >= 360u * second && plan.force < 0.6f * plan.threat)
+		{
+			const Bool holding = m_waveHeldFrame && now - m_waveHeldFrame < 50u * second;
+			if (!holding && m_wavesHeld < 2)
+			{
+				++m_wavesHeld;
+				m_waveHeldFrame = now;
+				if (TheGlobalData->m_aiTrace)
+					printf("GX_WAVE_HOLD %u %d %d %.0f %.0f\n", now, me, m_wavesHeld, plan.force, plan.threat);
+			}
+			if (holding || m_waveHeldFrame == now)
+			{
+				waveDue = FALSE;
+				m_strategy = "Gathering strength";
+			}
+		}
+		if (waveDue && TheGlobalData->m_aiTrace)
+			printf("GX_WAVE_WEIGH %u %d %d %.0f %.0f\n", now, me, int(plan.early), plan.force, plan.threat);
+	}
+	if( !TheGameLogic->isNoRushActive() && !defendingHome && now >= waveStart && waveDue )
 	{
 		Coord3D rushTarget;
 		Bool hasRushTarget = FALSE;
@@ -644,6 +701,11 @@ void AIPlayer::doTactics()
 
 				availUnits[ numAvail ] = ally;
 				availDistHomeSqr[ numAvail ] = sqr( ally->getPosition()->x - m_baseCenter.x ) + sqr( ally->getPosition()->y - m_baseCenter.y );
+				// GeneralsX @feature ClaudeCode 23/12/2026 Janis: later the artillery goes with the wave, for the defences,
+				// rather than staying home as the reserve.
+				if( TheGameLogic->followsAIRules( AI_RULES_LATE_ARTILLERY ) && now >= 600u * LOGICFRAMES_PER_SECOND &&
+				    maverickIsLongRangeSiege( ally ) )
+					availDistHomeSqr[ numAvail ] += sqr( 100000.0f );
 				++numAvail;
 			}
 
@@ -738,6 +800,7 @@ void AIPlayer::doTactics()
 				}
 				m_strategy = push ? "Joining ally" : joint ? "Joint attack" : (rushOpening ? "Raiding economy" : "Attacking");
 				m_maverickLastRushFrame = now;
+				m_wavesHeld = 0;
 			}
 		}
 	}

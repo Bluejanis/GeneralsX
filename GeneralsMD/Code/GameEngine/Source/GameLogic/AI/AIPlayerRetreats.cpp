@@ -145,6 +145,8 @@ void AIPlayer::doRetreats()
 				if (reservedDemoRaidUnit(unit->getID())) continue;
 				if( unit->getID() == m_capturerID || unit->getID() == m_hijackerID )
 					continue;
+				if (isBlastTank(unit->getID()))
+					continue;
 				AIUpdateInterface *ai = unit->getAI();
 				BodyModuleInterface *body = unit->getBodyModule();
 				if( ai == nullptr || body == nullptr )

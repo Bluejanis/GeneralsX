@@ -205,6 +205,9 @@ void AIPlayer::handleGarrisons()
 			printf("GX_GARRISON_AVOID %u %d %d %s %d\n", now, me, int(o->getID()), o->getTemplate()->getName().str(), int(garrison->getID()));
 	}
 
+	if (TheGameLogic->followsAIRules(AI_RULES_BUSTERS_AND_DROPS))
+		clearGarrisonsFromAir(garrisons, count, threatening);
+
 	// Nobody to clear a building that is shooting our army: train the cheapest clearer, at most every 30 s.
 	Bool needed = FALSE;
 	for (Int g = 0; g < count; ++g)
@@ -223,4 +226,162 @@ void AIPlayer::handleGarrisons()
 		if (TheGlobalData->m_aiTrace)
 			printf("GX_GARRISON_TRAIN %u %d %s\n", now, me, cheapest->getName().str());
 	}
+}
+
+// GeneralsX @feature ClaudeCode 23/12/2026 Janis: Stealth Fighters with Bunker Busters and Chinook combat drops clear
+// buildings too. Only buildings shooting our army, and only where few anti-air guns can reach the aircraft.
+static Int antiAirNear(const Player *player, const Coord3D &at, Real radius)
+{
+	Int guns = 0;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+		if (!o->isEffectivelyDead() && player->getRelationship(o->getTeam()) == ENEMIES && wingAA(o) &&
+		    wingDist(*o->getPosition(), at) <= sqr(radius) && maverickKnowsAbout(o, player->getPlayerIndex()))
+			++guns;
+	return guns;
+}
+
+void AIPlayer::clearGarrisonsFromAir(Object **garrisons, Int count, const Bool *threatening)
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const UnsignedInt second = LOGICFRAMES_PER_SECOND;
+	const Int me = m_player->getPlayerIndex();
+
+	// Bunker Busters: one parked Stealth Fighter per building that shoots our army.
+	const UpgradeTemplate *busters = TheUpgradeCenter->findUpgrade("Upgrade_AmericaBunkerBusters");
+	Bool haveFighter = FALSE, wanted = FALSE;
+	for (Object *jet = TheGameLogic->getFirstObject(); jet; jet = jet->getNextObject())
+	{
+		if (jet->getControllingPlayer() != m_player || jet->isEffectivelyDead() || !jet->getAI() ||
+		    !strstr(jet->getTemplate()->getName().str(), "StealthFighter"))
+			continue;
+		haveFighter = TRUE;
+		const ObjectID id = jet->getID();
+		if (!busters || !m_player->hasUpgradeComplete(busters) || !jet->getAI()->isIdle() || wingGuardAssigned(id) ||
+		    id == m_wingBomber || id == m_busterReserveJet || waitsForVolley(id))
+			continue;
+		for (Int g = 0; g < count; ++g)
+		{
+			if (!threatening[g])
+				continue;
+			wanted = TRUE;
+			Bool taken = FALSE;
+			for (Object *o = TheGameLogic->getFirstObject(); o && !taken; o = o->getNextObject())
+				taken = o != jet && o->getControllingPlayer() == m_player && o->isKindOf(KINDOF_AIRCRAFT) && o->getAI() &&
+				        o->getAI()->getCurrentVictim() == garrisons[g];
+			if (taken || antiAirNear(m_player, *garrisons[g]->getPosition(), 500.0f) > 1 ||
+			    jet->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, garrisons[g], CMD_FROM_AI) < ATTACKRESULT_POSSIBLE_AFTER_MOVING)
+				continue;
+			jet->getAI()->aiAttackObject(garrisons[g], NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+			if (TheGlobalData->m_aiTrace)
+				printf("GX_GARRISON_BUST %u %d %d %d %s\n", now, me, int(id), int(garrisons[g]->getID()),
+				       garrisons[g]->getTemplate()->getName().str());
+			break;
+		}
+	}
+	if (haveFighter && busters && !m_player->hasUpgradeComplete(busters) && m_player->getMoney()->countMoney() >= 2500)
+		for (Int g = 0; g < count; ++g)
+			if (threatening[g])
+			{
+				buildUpgrade("Upgrade_AmericaBunkerBusters");
+				break;
+			}
+	(void)wanted;
+
+	// Combat drop under way: launch when the riders are in, give up after 40 s or once the building is empty.
+	if (m_dropChinook != INVALID_ID)
+	{
+		Object *chinook = TheGameLogic->findObjectByID(m_dropChinook);
+		Object *target = TheGameLogic->findObjectByID(m_dropTarget);
+		const Bool gone = !chinook || chinook->isEffectivelyDead() || !chinook->getAI() || !chinook->getContain();
+		const Bool over = gone || !target || target->isEffectivelyDead() || !occupiedGarrison(target) ||
+		    m_player->getRelationship(target->getTeam()) != ENEMIES || now > m_dropUntil;
+		if (over)
+		{
+			for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+				if (o->getControllingPlayer() == m_player && o->getAI() && o->getAI()->getEnterTarget() == chinook && chinook)
+					o->getAI()->aiIdle(CMD_FROM_AI);
+			if (!gone && !m_dropLaunched && chinook->getContain()->getContainCount() > 0)
+				chinook->getAI()->aiEvacuate(FALSE, CMD_FROM_AI);
+			if (TheGlobalData->m_aiTrace)
+				printf("GX_DROP_END %u %d %d %d\n", now, me, int(m_dropChinook), int(m_dropLaunched));
+			m_dropChinook = m_dropTarget = INVALID_ID;
+			m_dropLaunched = FALSE;
+			return;
+		}
+		if (m_dropLaunched)
+			return;
+		Int boarding = 0;
+		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+			boarding += o->getControllingPlayer() == m_player && o->getAI() && o->getAI()->getEnterTarget() == chinook;
+		const Int aboard = chinook->getContain()->getContainCount();
+		if ((aboard >= 3 && boarding == 0) || (aboard >= 1 && now >= m_dropStart + 25 * second))
+		{
+			chinook->getAI()->aiCombatDrop(target, *target->getPosition(), CMD_FROM_AI);
+			m_dropLaunched = TRUE;
+			m_dropUntil = now + 40 * second;
+			if (TheGlobalData->m_aiTrace)
+				printf("GX_DROP_GO %u %d %d %d %d %s\n", now, me, int(chinook->getID()), aboard, int(target->getID()),
+				       target->getTemplate()->getName().str());
+		}
+		return;
+	}
+	if (now < m_dropStart + 60 * second && m_dropStart)
+		return;
+
+	// A new drop: a building shooting our army with no anti-air near it, a Chinook to spare, three idle infantry by it.
+	Object *target = nullptr;
+	for (Int g = 0; g < count && !target; ++g)
+		if (threatening[g] && antiAirNear(m_player, *garrisons[g]->getPosition(), 600.0f) == 0)
+			target = garrisons[g];
+	if (!target)
+		return;
+	Object *chinooks[8];
+	Int fleet = 0;
+	for (Object *o = TheGameLogic->getFirstObject(); o && fleet < 8; o = o->getNextObject())
+		if (o->getControllingPlayer() == m_player && !o->isEffectivelyDead() && o->getAI() && o->getContain() &&
+		    strstr(o->getTemplate()->getName().str(), "Chinook") && o->getContain()->getContainCount() == 0)
+			chinooks[fleet++] = o;
+	// An idle one first; a supply run is only broken off by a side with three Chinooks or more.
+	Object *chinook = nullptr;
+	for (Int i = 0; i < fleet && !chinook; ++i)
+		if (chinooks[i]->getAI()->isIdle())
+			chinook = chinooks[i];
+	Real best = FLT_MAX;
+	for (Int i = 0; i < fleet && !chinook && fleet >= 3; ++i)
+	{
+		const Real d = wingDist(*chinooks[i]->getPosition(), m_baseCenter);
+		if (d < best) { best = d; chinook = chinooks[i]; }
+	}
+	if (!chinook)
+		return;
+	Object *riders[5];
+	Int crew = 0;
+	for (Object *o = TheGameLogic->getFirstObject(); o && crew < 5; o = o->getNextObject())
+	{
+		if (o->getControllingPlayer() != m_player || o->isEffectivelyDead() || o->isContained() || !o->getAI() ||
+		    !o->getAI()->isIdle() || !o->isKindOf(KINDOF_INFANTRY) || !o->isKindOf(KINDOF_CAN_ATTACK) ||
+		    maverickGroundReach(o) <= 0.0f || wingDist(*o->getPosition(), *chinook->getPosition()) > sqr(900.0f) ||
+		    !chinook->getContain()->isValidContainerFor(o, TRUE))
+			continue;
+		const ObjectID id = o->getID();
+		const BodyModuleInterface *body = o->getBodyModule();
+		if (id == m_capturerID || id == m_hijackerID || id == m_scoutID[0] || id == m_scoutID[1] || isOilCapturer(id) ||
+		    activeCaptureTarget(o) != INVALID_ID || wingGuardAssigned(id) || o->isKindOf(KINDOF_MONEY_HACKER) ||
+		    (body && body->getHealth() < 0.6f * body->getMaxHealth()))
+			continue;
+		riders[crew++] = o;
+	}
+	if (crew < 3)
+		return;
+	chinook->getAI()->aiIdle(CMD_FROM_AI);
+	for (Int i = 0; i < crew; ++i)
+		riders[i]->getAI()->aiEnter(chinook, CMD_FROM_AI);
+	m_dropChinook = chinook->getID();
+	m_dropTarget = target->getID();
+	m_dropStart = now;
+	m_dropUntil = now + 40 * second;
+	m_dropLaunched = FALSE;
+	if (TheGlobalData->m_aiTrace)
+		printf("GX_DROP_LOAD %u %d %d %d %d %s\n", now, me, int(chinook->getID()), crew, int(target->getID()),
+		       target->getTemplate()->getName().str());
 }

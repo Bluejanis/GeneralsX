@@ -186,6 +186,11 @@ void AIPlayer::doRushOpening()
 	}
 	else if (TheGameLogic->usesWingFormation() && opposingAirForce)
 		queueRushUnit("TankGattling");
+	// GeneralsX @feature ClaudeCode 23/12/2026 Janis: the Nuke general rushes with tanks only; dying, they still blow up
+	// supply trucks and workers.
+	else if (TheGameLogic->followsAIRules(AI_RULES_NUCLEAR_TANK_BLAST) && side == "ChinaNukeGeneral" && !opposingAirForce &&
+	         queueRushUnit("TankBattleMaster"))
+		;
 	else if (!queueRushUnit("VehicleListeningOutpost"))
 	{
 		queueRushUnit(TheGameLogic->followsAIRules(AI_RULES_SMART_SORTIES) ? "TankGattling" : "VehicleGattlingTank");
@@ -491,10 +496,23 @@ void AIPlayer::trainCounters(UnsignedInt held)
 		}
 	}
 
-	const Int airGap = max(0, 2 * air - aa);
-	const Int armorGap = max(0, armor - antiArmor);
-	const Int infantryGap = max(0, (infantry + 1) / 2 - antiInfantry);
-	const Int siegeGap = max(0, (fortifications + 1) / 2 - siege);
+	Int airGap = max(0, 2 * air - aa);
+	Int armorGap = max(0, armor - antiArmor);
+	Int infantryGap = max(0, (infantry + 1) / 2 - antiInfantry);
+	Int siegeGap = max(0, (fortifications + 1) / 2 - siege);
+	// GeneralsX @feature ClaudeCode 23/12/2026 Janis: from the counter-army rule on, the gaps are the money worth of the
+	// remembered enemy army we have no answer for, one step per $1.5k and two at most; later the artillery the
+	// defences call for. (One step per $800 without a cap pushed every spare dollar into counters, and lost.)
+	const Bool lateArtillery = TheGameLogic->followsAIRules(AI_RULES_LATE_ARTILLERY);
+	if (TheGameLogic->followsAIRules(AI_RULES_COUNTER_ARMY))
+	{
+		const CounterNeeds needs = counterNeeds();
+		airGap = min(2, Int(needs.air / 1500.0f));
+		armorGap = min(2, Int(needs.armor / 1500.0f));
+		infantryGap = min(2, Int(needs.infantry / 1500.0f));
+		if (lateArtillery && TheGameLogic->getFrame() >= 600u * LOGICFRAMES_PER_SECOND)
+			siegeGap = needs.siege;
+	}
 	if (!airGap && !armorGap && !infantryGap && !siegeGap && !preparing && cash < 5500)
 		return;
 
@@ -516,8 +534,8 @@ void AIPlayer::trainCounters(UnsignedInt held)
 		const AsciiString templateName = t->getName();
 		const char *name = templateName.str();
 		if (strstr(name, "Tomahawk") || strstr(name, "InfernoCannon") || strstr(name, "NukeCannon") ||
-			strstr(name, "SCUDLauncher") || strstr(name, "RocketBuggy"))
-			score += 5 * siegeGap;
+			strstr(name, "SCUDLauncher") || strstr(name, "RocketBuggy") || (lateArtillery && strstr(name, "ScudLauncher")))
+			score += (lateArtillery ? 8 : 5) * siegeGap;
 		if (t->isKindOf(KINDOF_VEHICLE) && (preparing || cash >= 5500))
 			score += (style == 2 ? 2 : 1);
 		if (cash >= 6500 && t->isKindOf(KINDOF_INFANTRY) && (armorGap || airGap || maverickTemplatePreferredAgainst(t, KINDOF_VEHICLE)))

@@ -858,6 +858,8 @@ set(GAMEENGINE_SRC
     Source/GameLogic/AI/AIPlayerBattleBus.cpp
     Source/GameLogic/AI/AIPlayerGarrisons.cpp
     Source/GameLogic/AI/AIPlayerIdleArmy.cpp
+    Source/GameLogic/AI/AIPlayerArmyIntel.cpp
+    Source/GameLogic/AI/AIPlayerNuclearTanks.cpp
     Source/GameLogic/AI/AIPlayerFocusedScenario.cpp
     Source/GameLogic/AI/AIPlayerBattlePlans.cpp
     Source/GameLogic/AI/AIPlayerForeignTech.cpp

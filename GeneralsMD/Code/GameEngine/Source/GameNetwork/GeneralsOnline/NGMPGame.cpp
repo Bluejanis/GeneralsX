@@ -501,9 +501,9 @@ Bool NGMPGame::updateLobbyMessages()
 		for (Int i = 0; i < MAX_SLOTS; ++i)
 			isPlayer = isPlayer || (m_Slots[i].isHuman() && m_Slots[i].m_userID == connection.first);
 
-		const auto ack = m_lobbyRulesAcknowledgements.find(connection.first);
-		if (isPlayer && sendRules && (ack == m_lobbyRulesAcknowledgements.end() ||
-			ack->second.connection != connection.second.m_hSteamConnection))
+		// GeneralsX @bugfix ClaudeCode 23/12/2026 Janis: sent every second even after an answer. A player who left and
+		// came back over the same connection, or whose game started afresh, holds no rules but still matches its old answer.
+		if (isPlayer && sendRules)
 			connection.second.SendPacket(ENetworkChannels::LobbyRules, rules, sizeof(rules));
 
 		SteamNetworkingMessage_t *messages[255] = {};
@@ -889,6 +889,25 @@ void NGMPGame::reset(void)
 	m_hostUserID = -1;
 	resetLobbyRules();
 	GameInfo::reset();
+}
+
+// GeneralsX @bugfix ClaudeCode 23/12/2026 Janis: after a match both players come back into the same lobby over the
+// same peer connection, so nothing told the host to send its rules again, the server still marked the guest as
+// accepted, and packets the old match sent late were handed to the next one.
+void NGMPGame::onReturnFromMatch()
+{
+	StopCountdown();
+	m_lobbyTransfer.stop();
+	m_lobbyRulesAcknowledgements.clear();
+	m_nextLobbyRulesSend = {};
+	if (!amIHost())
+		m_lobbyRulesRevision = 0;
+	if (NetworkMesh *mesh = NGMP_OnlineServicesManager::GetNetworkMesh())
+	{
+		std::lock_guard<std::recursive_mutex> lock(mesh->GetConnectionsMutex());
+		for (auto &connection : mesh->GetAllConnections())
+			connection.second.discardEarlyGamePackets();
+	}
 }
 
 void NGMPGame::StartCountdown()
