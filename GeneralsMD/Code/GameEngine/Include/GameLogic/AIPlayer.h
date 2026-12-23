@@ -350,6 +350,7 @@ protected:
 	Bool reservedDemoRaidUnit(ObjectID id) const;
 	void doSalvage();
 	void fetchCrates();
+	void unloadDoomedTransports();
 	Object *demolitionTarget(const Coord3D &from) const;
 public:
 	enum Opening { OPENING_NORMAL, OPENING_HIJACK_RUSH, OPENING_ROCKET_RUSH, OPENING_DEMOLITION_RUSH };

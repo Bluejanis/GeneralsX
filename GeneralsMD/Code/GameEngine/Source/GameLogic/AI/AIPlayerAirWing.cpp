@@ -61,6 +61,19 @@ Bool AIPlayer::unwantedUnit(const ThingTemplate *unit) const
 	const Bool terrorist = strstr(unit->getName().str(), "Terrorist") != nullptr;
 	const Bool bus = strstr(unit->getName().str(), "BattleBus") != nullptr;
 	const UnsignedInt now = TheGameLogic->getFrame();
+	const Bool microwave = strstr(unit->getName().str(), "TankMicrowave") != nullptr;
+	if (TheGameLogic->followsAIRules(AI_RULES_DEFCON_NOTES) && (microwave || strstr(unit->getName().str(), "JetStealthFighter")))
+	{
+		Int count = 0;
+		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+		{
+			if (o->getControllingPlayer() != m_player || o->isEffectivelyDead()) continue;
+			if (o->getTemplate() == unit) ++count;
+			if (const auto *production = o->getProductionUpdateInterface())
+				count += production->countUnitTypeInQueue(unit);
+		}
+		return count >= (microwave ? 2 : 4);
+	}
 	if (TheGameLogic->followsAIRules(AI_RULES_SENTRY_DRONE_DETECTORS) && strstr(unit->getName().str(), "SentryDrone"))
 	{
 		Bool stealthEnemy = FALSE;

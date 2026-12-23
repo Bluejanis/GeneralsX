@@ -3744,6 +3744,7 @@ void AIPlayer::update()
 		if (!earlyRaid) doTechnicalRaids();
 		doSalvage();
 		fetchCrates();
+		unloadDoomedTransports();
 		fixUnreachableGoals();
 		doTechnicalSafety();
 		if (m_player->getSide().startsWith("GLA"))

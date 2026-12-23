@@ -180,5 +180,11 @@ enum AIRules
 	// wanted gone, and the Air Force ally ignored it. An ally's beacon marks the nearest known enemy building or vehicle
 	// within 160 as the Raptor wing's next target (four jets for a building, two for a vehicle).
 	AI_RULES_ALLY_BEACONS,
-	AI_RULES_CURRENT = AI_RULES_ALLY_BEACONS
+	// GeneralsX @feature ClaudeCode 23/12/2026 Janis's Defcon game:
+	// - The Air Force put its Strategy Center at the front of its base: it gets a spot behind the base like a superweapon.
+	// - Humvees full of rocket soldiers died with them inside: a vehicle below 30% health unloads its passengers.
+	// - It lost 54 Microwave Tanks and 20 Stealth Fighters from stock teams: two Microwave Tanks and four Stealth Fighters
+	//   at most (the Raptor wing's own Stealth Fighters stay within that).
+	AI_RULES_DEFCON_NOTES,
+	AI_RULES_CURRENT = AI_RULES_DEFCON_NOTES
 };

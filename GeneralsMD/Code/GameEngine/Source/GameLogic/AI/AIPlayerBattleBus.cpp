@@ -453,3 +453,28 @@ void AIPlayer::fetchCrates()
 			       crates[c]->getTemplate()->getName().str(), at.x, at.y);
 	}
 }
+
+// A transport about to die takes its passengers with it: let them out while they can still fight.
+void AIPlayer::unloadDoomedTransports()
+{
+	if (!TheGameLogic->followsAIRules(AI_RULES_DEFCON_NOTES))
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if ((now + 5 * m_player->getPlayerIndex()) % (LOGICFRAMES_PER_SECOND / 2) != 0)
+		return;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (o->getControllingPlayer() != m_player || o->isEffectivelyDead() || !o->isKindOf(KINDOF_VEHICLE) ||
+		    o->isKindOf(KINDOF_AIRCRAFT) || !o->getAI() || strstr(o->getTemplate()->getName().str(), "BattleBus"))
+			continue;
+		ContainModuleInterface *contain = o->getContain();
+		const BodyModuleInterface *body = o->getBodyModule();
+		if (!contain || contain->getContainCount() == 0 || contain->isGarrisonable() || contain->isTunnelContain() || !body ||
+		    body->getHealth() >= 0.3f * body->getMaxHealth())
+			continue;
+		o->getAI()->aiEvacuate(FALSE, CMD_FROM_AI);
+		if (TheGlobalData->m_aiTrace)
+			printf("GX_TRANSPORT_BAILOUT %u %d %d %s %u\n", now, m_player->getPlayerIndex(), int(o->getID()),
+			       o->getTemplate()->getName().str(), contain->getContainCount());
+	}
+}

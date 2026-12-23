@@ -362,7 +362,8 @@ void AISkirmishPlayer::processBaseBuilding()
 		if (bldgPlan && bldgInfo) {
 #ifdef USE_DOZER
 			// dozer-construct the building
-			if (TheGameLogic->followsAIRules(AI_RULES_SHELTERED_SUPERWEAPONS) && bldgPlan->isKindOf(KINDOF_FS_SUPERWEAPON))
+			if (TheGameLogic->followsAIRules(AI_RULES_SHELTERED_SUPERWEAPONS) && (bldgPlan->isKindOf(KINDOF_FS_SUPERWEAPON) ||
+			    (TheGameLogic->followsAIRules(AI_RULES_DEFCON_NOTES) && bldgPlan->isKindOf(KINDOF_FS_STRATEGY_CENTER))))
 				shelterSuperweapon(bldgPlan, bldgInfo);
 			bldg = buildStructureWithDozer(bldgPlan, bldgInfo);
 			// store the object with the build order
