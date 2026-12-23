@@ -269,8 +269,6 @@ enum AIRules
 	// GeneralsX @feature ClaudeCode 23/12/2026 Janis: a Helix cannot outfly jets. It kills them on the ground, or the
 	// Airfield before it has any: parked jets first, then a jetless Airfield, then supply trucks and workers.
 	AI_RULES_HELIX_GROUNDS_JETS,
-	// GeneralsX @feature ClaudeCode 23/12/2026 Janis: one Gattling at each USA supply pile, not two at the nearest.
-	AI_RULES_AMBUSH_EACH_SUPPLY,
 	// GeneralsX @feature ClaudeCode 23/12/2026 Janis: dozers and workers clear mines; players do it rarely, where the
 	// mines keep killing their units. A GLA worker may come out of the tunnel nearest the mines.
 	AI_RULES_MINE_CLEARING,

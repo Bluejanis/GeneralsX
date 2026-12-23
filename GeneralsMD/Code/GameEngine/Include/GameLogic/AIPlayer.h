@@ -496,9 +496,8 @@ public:
 	Bool isAmbushTank(ObjectID id) const;
 	Bool supplyAmbushWanted();
 protected:
-	ObjectID m_ambushTank[3] = {};	///< Gattlings waiting at enemy supply piles (not saved: picked again after a load)
-	UnsignedInt m_ambushOrderedAt[3] = {};
-	Int m_ambushWanted = 2;	///< Gattlings the ambush asks for: one per known USA supply pile, at least two
+	ObjectID m_ambushTank[2] = {};	///< Gattlings waiting at an enemy supply pile (not saved: picked again after a load)
+	UnsignedInt m_ambushOrderedAt[2] = {};
 	void ambushSupplies(UnsignedInt now);
 public:
 protected:
@@ -516,7 +515,9 @@ protected:
 	// The one builder sent to clear a minefield (not saved).
 	ObjectID m_mineClearer = INVALID_ID;
 	ObjectID m_mineClearExit = INVALID_ID;	///< the tunnel a GLA worker comes out of
-	ObjectID m_mineClearBuilding = INVALID_ID;
+	ObjectID m_mineClearBuilding = INVALID_ID;	///< INVALID_ID for a field of no building's
+	Int m_mineClearRing = -1;
+	Int m_mineClearRounds = 0;	///< clear orders given; each takes the mine nearest its spot
 	Coord3D m_mineClearAt{};
 	UnsignedInt m_mineClearUntil = 0, m_mineClearCheck = 0;
 	Bool m_mineClearing = FALSE;

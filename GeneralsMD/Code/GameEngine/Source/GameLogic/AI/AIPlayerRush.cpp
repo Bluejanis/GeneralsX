@@ -311,7 +311,7 @@ void AIPlayer::doRushOpening()
 			Int gattlings = 0;
 			for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 				gattlings += o->getControllingPlayer() == m_player && !o->isEffectivelyDead() && strstr(o->getTemplate()->getName().str(), "TankGattling");
-			if (gattlings < (TheGameLogic->followsAIRules(AI_RULES_AMBUSH_EACH_SUPPLY) ? m_ambushWanted : 2))
+			if (gattlings < 2)
 				queueRushUnit("TankGattling");
 		}
 	}

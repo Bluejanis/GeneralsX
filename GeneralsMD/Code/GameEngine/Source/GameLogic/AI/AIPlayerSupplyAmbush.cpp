@@ -30,7 +30,7 @@ using namespace MaverickAI;
 
 Bool AIPlayer::isAmbushTank(ObjectID id) const
 {
-	return id != INVALID_ID && (m_ambushTank[0] == id || m_ambushTank[1] == id || m_ambushTank[2] == id);
+	return id != INVALID_ID && (m_ambushTank[0] == id || m_ambushTank[1] == id);
 }
 
 Bool AIPlayer::supplyAmbushWanted()
@@ -45,13 +45,10 @@ void AIPlayer::ambushSupplies(UnsignedInt now)
 		return;
 	if (!supplyAmbushWanted() || !m_baseCenterSet)
 	{
-		for (ObjectID &id : m_ambushTank)
-			id = INVALID_ID;
+		m_ambushTank[0] = m_ambushTank[1] = INVALID_ID;
 		return;
 	}
 	const Int me = m_player->getPlayerIndex();
-	// Each known USA supply pile gets a Gattling; before, the two waited at the pile nearest home.
-	const Bool each = TheGameLogic->followsAIRules(AI_RULES_AMBUSH_EACH_SUPPLY);
 
 	// Where the enemy's Chinooks load: the pile nearest a known USA Supply Center, or else nearest a USA start.
 	Coord3D anchors[16];
@@ -69,9 +66,9 @@ void AIPlayer::ambushSupplies(UnsignedInt now)
 		    m_player->getRelationship(p->getDefaultTeam()) == ENEMIES && maverickStartPositionLoc(p->getMpStartIndex(), &start))
 			anchors[anchorCount++] = start;
 	}
-	struct Post { const Object *pile; Coord3D anchor; Real home; Real dx, dy; };
-	Post posts[16];
-	Int postCount = 0;
+	const Object *pile = nullptr;
+	Coord3D anchor{};
+	Real nearestHome = 1.0e12f;
 	for (Int a = 0; a < anchorCount; ++a)
 	{
 		const Object *closest = nullptr;
@@ -83,98 +80,58 @@ void AIPlayer::ambushSupplies(UnsignedInt now)
 				closest = o;
 				closestDist = wingDist(*o->getPosition(), anchors[a]);
 			}
-		if (!closest)
-			continue;
-		const Real home = wingDist(anchors[a], m_baseCenter);
-		Int slot = -1;
-		if (!each)
-			slot = postCount == 0 ? postCount++ : (home < posts[0].home ? 0 : -1);
-		else
+		if (closest && wingDist(anchors[a], m_baseCenter) < nearestHome)
 		{
-			// Two Supply Centers at one pile make one post, the one nearer home.
-			for (Int k = 0; k < postCount && slot < 0; ++k)
-				if (posts[k].pile == closest)
-					slot = home < posts[k].home ? k : 16;
-			if (slot < 0)
-				slot = postCount++;
+			pile = closest;
+			anchor = anchors[a];
+			nearestHome = wingDist(anchors[a], m_baseCenter);
 		}
-		if (slot >= 0 && slot < 16)
-			posts[slot] = {closest, anchors[a], home, 0.0f, 0.0f};
 	}
-	if (!postCount)
+	if (!pile)
 		return;
-	if (each)
-	{
-		// The piles nearest home first, at most three.
-		for (Int k = 1; k < postCount; ++k)
-			for (Int j = k; j > 0 && posts[j].home < posts[j - 1].home; --j)
-			{
-				const Post t = posts[j];
-				posts[j] = posts[j - 1];
-				posts[j - 1] = t;
-			}
-		postCount = min(postCount, 3);
-	}
 
 	// Behind the pile, seen from the Supply Center: the pile between the tanks and the base's guns.
-	for (Int k = 0; k < postCount; ++k)
+	const Coord3D &at = *pile->getPosition();
+	Real dx = at.x - anchor.x, dy = at.y - anchor.y;
+	const Real len = sqrtf(dx * dx + dy * dy);
+	if (len < 1.0f)
 	{
-		const Coord3D &at = *posts[k].pile->getPosition();
-		Real dx = at.x - posts[k].anchor.x, dy = at.y - posts[k].anchor.y;
-		const Real len = sqrtf(dx * dx + dy * dy);
-		if (len < 1.0f)
-		{
-			dx = at.x - m_baseCenter.x;
-			dy = at.y - m_baseCenter.y;
-		}
-		const Real norm = sqrtf(dx * dx + dy * dy);
-		if (norm < 1.0f && !each)
-			return;
-		posts[k].dx = norm < 1.0f ? 0.0f : dx / norm;
-		posts[k].dy = norm < 1.0f ? 0.0f : dy / norm;
+		dx = at.x - m_baseCenter.x;
+		dy = at.y - m_baseCenter.y;
 	}
-	const Int tanks = each ? max(2, postCount) : 2;
-	m_ambushWanted = tanks;
+	const Real norm = sqrtf(dx * dx + dy * dy);
+	if (norm < 1.0f)
+		return;
+	dx /= norm;
+	dy /= norm;
+	const Real reach = pile->getGeometryInfo().getBoundingCircleRadius() + 70.0f;
 
-	// The Gattlings: kept while alive, others taken when one is lost.
+	// The two Gattlings: kept while alive, others taken when one is lost.
 	for (ObjectID &id : m_ambushTank)
 	{
 		Object *u = TheGameLogic->findObjectByID(id);
 		if (!u || u->isEffectivelyDead())
 			id = INVALID_ID;
 	}
-	for (Int t = tanks; t < 3; ++t)
-		m_ambushTank[t] = INVALID_ID;
-	auto missing = [&]() {
-		for (Int t = 0; t < tanks; ++t)
-			if (m_ambushTank[t] == INVALID_ID)
-				return t;
-		return -1;
-	};
-	for (Object *o = TheGameLogic->getFirstObject(); o && missing() >= 0; o = o->getNextObject())
+	for (Object *o = TheGameLogic->getFirstObject(); o && (m_ambushTank[0] == INVALID_ID || m_ambushTank[1] == INVALID_ID);
+	     o = o->getNextObject())
 	{
 		if (o->getControllingPlayer() != m_player || o->isEffectivelyDead() || o->isContained() || !o->getAI() ||
 		    !strstr(o->getTemplate()->getName().str(), "TankGattling") || isAmbushTank(o->getID()))
 			continue;
-		m_ambushTank[missing()] = o->getID();
+		(m_ambushTank[0] == INVALID_ID ? m_ambushTank[0] : m_ambushTank[1]) = o->getID();
 	}
 
-	// One tank straight behind its pile; two at one pile a little apart.
-	for (Int i = 0; i < tanks; ++i)
+	// Each tank its own spot behind the pile, a little apart.
+	for (Int i = 0; i < 2; ++i)
 	{
 		Object *u = TheGameLogic->findObjectByID(m_ambushTank[i]);
 		if (!u)
 			continue;
-		const Post &post = posts[i % postCount];
-		if (post.dx == 0.0f && post.dy == 0.0f)
-			continue;
-		const Coord3D &at = *post.pile->getPosition();
-		const Real reach = post.pile->getGeometryInfo().getBoundingCircleRadius() + 70.0f;
 		AIUpdateInterface *ai = u->getAI();
-		const Bool shared = tanks > postCount && i % postCount < tanks - postCount;
-		const Real side = !each ? (i == 0 ? 0.35f : -0.35f) : !shared ? 0.0f : (i < postCount ? 0.35f : -0.35f);
+		const Real side = i == 0 ? 0.35f : -0.35f;
 		const Real c = Cos(side), s = Sin(side);
-		Coord3D spot = {at.x + (post.dx * c - post.dy * s) * reach, at.y + (post.dx * s + post.dy * c) * reach, 0.0f};
+		Coord3D spot = {at.x + (dx * c - dy * s) * reach, at.y + (dx * s + dy * c) * reach, 0.0f};
 		spot.z = TheTerrainLogic->getGroundHeight(spot.x, spot.y);
 		if (!TheAI->pathfinder()->clientSafeQuickDoesPathExist(ai->getLocomotorSet(), u->getPosition(), &spot))
 			continue;
@@ -189,6 +146,6 @@ void AIPlayer::ambushSupplies(UnsignedInt now)
 		routeMove(u, spot);
 		m_ambushOrderedAt[i] = now;
 		if (TheGlobalData->m_aiTrace)
-			printf("GX_AMBUSH %u %d %d %s %.0f %.0f\n", now, me, int(u->getID()), post.pile->getTemplate()->getName().str(), spot.x, spot.y);
+			printf("GX_AMBUSH %u %d %d %s %.0f %.0f\n", now, me, int(u->getID()), pile->getTemplate()->getName().str(), spot.x, spot.y);
 	}
 }

@@ -94,6 +94,16 @@ Coord3D besideRing(const Ring &ring, const Coord3D &from, Real out)
 	return at;
 }
 
+// Trace only (never decides anything): mines actually lying within 200 of a spot.
+Int minesNearForTrace(const Coord3D &at)
+{
+	Int n = 0;
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+		if (o->isKindOf(KINDOF_MINE) && !o->isEffectivelyDead() && wingDist(*o->getPosition(), at) < sqr(200.0f))
+			++n;
+	return n;
+}
+
 Bool canWalk(const Object *unit, const Coord3D &to)
 {
 	const AIUpdateInterface *ai = unit->getAI();
@@ -564,6 +574,8 @@ void AIPlayer::endMineClearing()
 	m_mineClearer = INVALID_ID;
 	m_mineClearExit = INVALID_ID;
 	m_mineClearBuilding = INVALID_ID;
+	m_mineClearRing = -1;
+	m_mineClearRounds = 0;
 	m_mineClearing = FALSE;
 	m_mineClearUntil = 0;
 }
@@ -583,11 +595,15 @@ void AIPlayer::clearMines(UnsignedInt now)
 	{
 		Object *u = TheGameLogic->findObjectByID(m_mineClearer);
 		const Object *building = TheGameLogic->findObjectByID(m_mineClearBuilding);
-		if (!u || u->isEffectivelyDead() || !u->getAI() || now >= m_mineClearUntil || !building || building->isEffectivelyDead())
+		const DozerAIInterface *dozer = u && u->getAI() ? u->getAI()->getDozerAIInterface() : nullptr;
+		if (!u || u->isEffectivelyDead() || !u->getAI() || now >= m_mineClearUntil ||
+		    (dozer && dozer->getCurrentTask() != DOZER_TASK_INVALID) ||
+		    (m_mineClearBuilding != INVALID_ID && (!building || building->isEffectivelyDead())))
 		{
 			if (TheGlobalData->m_aiTrace)
 				printf("GX_MINE_CLEAR_END %u %d %d %s\n", now, me, int(m_mineClearer),
-				       !u || u->isEffectivelyDead() ? "lost" : now >= m_mineClearUntil ? "timeout" : "gone");
+				       !u || u->isEffectivelyDead() ? "lost" : now >= m_mineClearUntil ? "timeout" :
+				       dozer && dozer->getCurrentTask() != DOZER_TASK_INVALID ? "busy" : "gone");
 			endMineClearing();
 			return;
 		}
@@ -603,24 +619,46 @@ void AIPlayer::clearMines(UnsignedInt now)
 		}
 		if (ai->getEnterTarget())
 			return;
+		// On foot to the edge of the field first: the clear order looks for hidden mines only near its spot.
+		if (!m_mineClearing && wingDist(*u->getPosition(), m_mineClearAt) > sqr(120.0f))
+		{
+			if (ai->isIdle())
+				routeMove(u, m_mineClearAt);
+			return;
+		}
 		if (!m_mineClearing)
 		{
 			u->setWeaponSetFlag(WEAPONSET_MINE_CLEARING_DETAIL);
 			u->setWeaponLock(PRIMARY_WEAPON, LOCKED_TEMPORARILY);
 			ai->aiAttackPosition(&m_mineClearAt, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 			m_mineClearing = TRUE;
+			m_mineClearRounds = 1;
 			m_mineClearUntil = max(m_mineClearUntil, now + 45u * second);
 			if (TheGlobalData->m_aiTrace)
-				printf("GX_MINE_CLEAR_GO %u %d %d %.0f %.0f %.0f\n", now, me, int(u->getID()), m_mineClearAt.x, m_mineClearAt.y,
-				       sqrtf(wingDist(*u->getPosition(), m_mineClearAt)));
+				printf("GX_MINE_CLEAR_GO %u %d %d %.0f %.0f %.0f mines=%d\n", now, me, int(u->getID()), m_mineClearAt.x, m_mineClearAt.y,
+				       sqrtf(wingDist(*u->getPosition(), m_mineClearAt)), minesNearForTrace(m_mineClearAt));
+		}
+		else if (ai->isIdle() && m_mineClearRounds < 4 && m_mineClearRing >= 0)
+		{
+			// One mine per order: like a player clicking along the field, a few more orders, each a little further
+			// round the ring from the first spot.
+			const Coord3D &c = m_minedRings[m_mineClearRing].center;
+			const Real turn = (m_mineClearRounds % 2 ? 0.35f : -0.35f) * Real((m_mineClearRounds + 1) / 2);
+			const Real dx = m_mineClearAt.x - c.x, dy = m_mineClearAt.y - c.y;
+			Coord3D at = {c.x + dx * Cos(turn) - dy * Sin(turn), c.y + dx * Sin(turn) + dy * Cos(turn), 0.0f};
+			at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
+			++m_mineClearRounds;
+			u->setWeaponSetFlag(WEAPONSET_MINE_CLEARING_DETAIL);
+			u->setWeaponLock(PRIMARY_WEAPON, LOCKED_TEMPORARILY);
+			ai->aiAttackPosition(&at, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+			m_mineClearUntil = max(m_mineClearUntil, now + 20u * second);
 		}
 		else if (ai->isIdle())
 		{
-			for (MinedRing &r : m_minedRings)
-				if (r.seen && r.building == m_mineClearBuilding)
-					r.clearedAt = now;
+			if (m_mineClearRing >= 0 && m_minedRings[m_mineClearRing].seen)
+				m_minedRings[m_mineClearRing].clearedAt = now;
 			if (TheGlobalData->m_aiTrace)
-				printf("GX_MINE_CLEAR_END %u %d %d done\n", now, me, int(u->getID()));
+				printf("GX_MINE_CLEAR_END %u %d %d done mines=%d\n", now, me, int(u->getID()), minesNearForTrace(m_mineClearAt));
 			endMineClearing();
 		}
 		return;
@@ -629,16 +667,16 @@ void AIPlayer::clearMines(UnsignedInt now)
 		return;
 	m_mineClearCheck = now + 2u * second;
 
-	// A field that went off twice in two minutes, round a building still standing, where no enemy fights and the
-	// army is near.
+	// A field that went off twice in two minutes, where no enemy fights and the army is near. Round a building, the
+	// building must still stand; a field of no building's (Cluster Mines, or its building is gone) counts too: in test
+	// games most fields that kept killing were of that kind.
 	const MinedRing *pick = nullptr;
 	for (const MinedRing &r : m_minedRings)
 	{
-		if (!r.seen || r.building == INVALID_ID || r.blasts < 2 || now - r.firstBlast > 120u * second ||
-		    (r.clearedAt && now - r.clearedAt < 90u * second))
+		if (!r.seen || r.blasts < 2 || now - r.firstBlast > 120u * second || (r.clearedAt && now - r.clearedAt < 90u * second))
 			continue;
-		const Object *b = TheGameLogic->findObjectByID(r.building);
-		if (!b || b->isEffectivelyDead() || b->isKindOf(KINDOF_CAN_ATTACK))
+		const Object *b = r.building != INVALID_ID ? TheGameLogic->findObjectByID(r.building) : nullptr;
+		if (r.building != INVALID_ID && (!b || b->isEffectivelyDead() || b->isKindOf(KINDOF_CAN_ATTACK)))
 			continue;
 		if (armedValueNear(r.center, r.radius + 300.0f, FALSE) > 300 || armedValueNear(r.center, r.radius + 500.0f, TRUE) < 1200)
 			continue;
@@ -692,14 +730,17 @@ void AIPlayer::clearMines(UnsignedInt now)
 		return;
 	const Coord3D &from = viaTunnel ? *exitTunnel->getPosition() : *u->getPosition();
 	Ring ring = {pick->center, pick->radius, pick->building, FALSE};
-	m_mineClearAt = besideRing(ring, from, -RING_MARGIN * 0.5f);
+	m_mineClearAt = besideRing(ring, from, -60.0f);
 	m_mineClearer = u->getID();
 	m_mineClearBuilding = pick->building;
+	m_mineClearRing = Int(pick - m_minedRings);
 	m_mineClearExit = viaTunnel ? exitTunnel->getID() : INVALID_ID;
 	m_mineClearing = FALSE;
 	m_mineClearUntil = now + 90u * second;
 	if (viaTunnel)
 		u->getAI()->aiEnter(entry, CMD_FROM_AI);
+	else
+		routeMove(u, m_mineClearAt);
 	if (TheGlobalData->m_aiTrace)
 		printf("GX_MINE_CLEAR %u %d %d %s %d %s %d %.0f\n", now, me, int(u->getID()), u->getTemplate()->getName().str(),
 		       int(pick->building), viaTunnel ? "tunnel" : "walk", pick->blasts, sqrtf(viaTunnel ? tunnelDist : walkDist));
