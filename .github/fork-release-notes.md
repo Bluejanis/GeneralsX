@@ -1,6 +1,48 @@
-Unofficial GeneralsX Zero Hour build based on GeneralsX 1.5.0.
+Unofficial GeneralsX Zero Hour build based on GeneralsX 1.5.1.
 
 All players need this release, otherwise matches with AI players go out of sync.
+
+## New in 1.6.14
+
+- **Online after a match:** both players leave the old lobby and meet again in a new one, so a second match in a row starts for both. Before, the host started alone and the guest stayed in the lobby. Tested with two matches in a row on two PCs.
+- **A local preview build no longer asks for an update before going online.** It compares version numbers, so 1.6.14 is newer than 1.6.13.
+- **Mines:** AIs remember the buildings whose mines went off and keep infantry and light vehicles away from them. They test suspect buildings of the same player with a few shots first. China AIs buy mines for exposed buildings. Where a minefield keeps killing their units and no enemy fights there, a dozer or worker clears it, now and then; a GLA worker may come through a tunnel near the field.
+- **China Rush AI:**
+  - It opens with a Helix with a bunker and Tank Hunters (the Infantry general adds a Minigunner) and hunts supply trucks and workers.
+  - The Helix cannot outfly jets, so it goes for parked jets and for an Airfield that has no jets yet.
+  - Against USA, two Gattling tanks wait behind the supply pile the Chinooks load at, and never retreat. The Nuke rush builds them besides its Battlemasters.
+- **Nuke general:** a badly damaged Battlemaster or Overlord drives into the most valuable enemy group nearby and explodes there. The Nuke rush builds tanks only, at first.
+- **Air Force Rush AI:** against USA or GLA, it opens with a Combat Chinook full of Missile Defenders that hunts workers and dozers.
+- **GLA Rush AI:**
+  - It may dig a tunnel hidden at the edge of the enemy base. It loads its army into the tunnel network at home while the tunnel is dug, and attacks out of it.
+  - On large maps, GLA AIs dig a forward tunnel short of the enemy base, and attack waves ride through the network.
+- **All AIs:**
+  - Units at home defend the base together.
+  - Attack waves are weighed against the whole enemy army seen, not only the target's defences.
+  - Counter units follow what the AI lacks against the enemy's air, armour and infantry.
+  - Artillery joins late waves.
+  - Stealth Fighters with Bunker Busters and Chinook Combat Drops clear garrisons.
+  - Light vehicles keep out of known defences.
+- **AI without cheats:** an AI without cheats now builds its base even when an ally's unit stands on its start.
+- **From Janis's Hostile Dawn and Defcon games:**
+  - Garrisons are cleared by the units that can do it (flame, Microwave, toxins, flash-bangs, neutron shells), and long-range artillery shells them from out of reach.
+  - Idle units at home join the nearest fight that can still be won, or wait behind their own defences.
+  - A lost Command Center is rebuilt behind the base, and a Rush AI builds it again later in the match.
+  - Superweapons and Strategy Centers are built behind the base.
+  - An Air Force AI with a lot of money builds a War Factory and counter units. Its Raptors strike guns at a Sneak Attack exit together with the exit, and follow an ally's beacon.
+  - Capturing infantry gives up when shot.
+  - USA keeps at most two Sentry Drones.
+  - Idle units pick up crates.
+  - Technicals avoid spots where they were hit.
+  - A badly damaged transport unloads its passengers.
+  - A Rush AI that lost its Barracks or War Factory builds a new one.
+- **Upstream:** GeneralsX changes up to 22 December 2026:
+  - online lobby and chat fixes;
+  - looped sound effects;
+  - a 30/60 Hz setting for single-player games;
+  - safer preference files;
+  - and more.
+- Replays from 1.6.2 and later play back unchanged (checked with eight recorded games).
 
 ## New in 1.6.13
 
