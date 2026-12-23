@@ -23,6 +23,7 @@
 #ifdef SAGE_UPDATE_CHECK
 
 #include "GeneralsX/Services/UpdateChecker.h"
+#include "Common/ForkUpdater.h"
 #include "Common/GlobalData.h"
 
 #include "gitinfo.h"
@@ -55,7 +56,7 @@ static char              s_latestTag[128] = {0};
 // online play, while a newer fork release, which the self-updater fetches, still has to be installed.
 const char* UpdateChecker::getReleasesUrl()
 {
-    return "https://api.github.com/repos/Bluejanis/GeneralsX/releases/latest";
+    return ForkUpdater::SOURCES[0].apiUrl;
 }
 
 static const char* localReleaseTag()
@@ -181,18 +182,14 @@ static bool extractTagName(const std::string& json, char* outTag, int outTagSize
 // ---------------------------------------------------------------------------
 // Background thread: performs HTTP GET and fills s_latestTag
 // ---------------------------------------------------------------------------
-static void threadFunc()
+static CURLcode fetchRelease(const char* url, std::string& responseBody)
 {
-    std::string responseBody;
-
+    responseBody.clear();
     CURL* curl = curl_easy_init();
     if (!curl)
-    {
-        s_done.store(1, std::memory_order_release);
-        return;
-    }
+        return CURLE_FAILED_INIT;
 
-    curl_easy_setopt(curl, CURLOPT_URL, UpdateChecker::getReleasesUrl());
+    curl_easy_setopt(curl, CURLOPT_URL, url);
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "GeneralsX/update-checker");
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curlWriteCallback);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &responseBody);
@@ -217,6 +214,22 @@ static void threadFunc()
 
     fprintf(stderr, "[UpdateChecker] curl_easy_perform returned %d. Response length=%zu\n", (int)res, responseBody.length());
     fflush(stderr);
+    return res;
+}
+
+static void threadFunc()
+{
+    std::string responseBody;
+    char latestTag[128] = {0};
+    CURLcode res = CURLE_OK;
+    // GeneralsX @feature ClaudeCode 23/12/2026 The same addresses in the same order as the self-updater.
+    for (const ForkUpdater::Source& source : ForkUpdater::SOURCES)
+    {
+        res = fetchRelease(source.apiUrl, responseBody);
+        if (res == CURLE_OK && extractTagName(responseBody, latestTag, sizeof(latestTag)))
+            break;
+        latestTag[0] = '\0';
+    }
 
     if (res != CURLE_OK)
     {
@@ -224,9 +237,7 @@ static void threadFunc()
         s_done.store(1, std::memory_order_release);
         return;
     }
-
-    char latestTag[128] = {0};
-    if (!extractTagName(responseBody, latestTag, sizeof(latestTag)))
+    if (latestTag[0] == '\0')
     {
         fprintf(stderr, "[UpdateChecker] Failed to extract tag_name from response. Response Body (truncated):\n%.256s\n", responseBody.c_str());
         fflush(stderr);

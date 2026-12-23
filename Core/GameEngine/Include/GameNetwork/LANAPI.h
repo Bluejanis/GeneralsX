@@ -35,6 +35,9 @@
 #include "GameNetwork/NetworkDefs.h"
 #include "GameNetwork/LANPlayer.h"
 #include "GameNetwork/LANGameInfo.h"
+#if RTS_ZEROHOUR
+#include "Common/AIRules.h"
+#endif
 
 //static const Int g_lanPlayerNameLength = 20;
 static const Int g_lanPlayerNameLength = 12; // reduced length because of game option length
@@ -302,10 +305,11 @@ struct LANMessage
 #if defined(RTS_EXPERIMENTAL_60HZ_SIMULATION) || RTS_ZEROHOUR
 	// Keep the legacy packet prefix so older clients can discover the host and receive a join denial.
 #if RTS_ZEROHOUR && defined(RTS_EXPERIMENTAL_60HZ_SIMULATION)
-	static constexpr uint32_t localSimulationProfile = 0x5A483607;
+	static constexpr uint32_t localSimulationProfile = 0x5A4A0000 | AI_RULES_CURRENT;
 #elif RTS_ZEROHOUR
-	// Change with AI_RULES_CURRENT.
-	static constexpr uint32_t localSimulationProfile = 0x5A48330E;
+	// GeneralsX @bugfix ClaudeCode 23/12/2026 Follows the AI rules by itself. The number was raised by hand until 1.6.4,
+	// so 1.6.4 to 1.6.14 let each other join and then went out of sync.
+	static constexpr uint32_t localSimulationProfile = 0x5A490000 | AI_RULES_CURRENT;
 #else
 	static constexpr uint32_t localSimulationProfile = 0x474E3604;
 #endif

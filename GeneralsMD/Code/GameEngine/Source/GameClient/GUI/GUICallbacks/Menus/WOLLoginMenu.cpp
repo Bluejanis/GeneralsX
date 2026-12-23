@@ -59,6 +59,7 @@
 
 #include "GameNetwork/GameSpy/GSConfig.h"
 #include "GeneralsX/Services/UpdateChecker.h"
+#include "Common/ForkUpdater.h"
 #include "GameNetwork/GeneralsOnline/NGMP_Helpers.h"
 #include "GameNetwork/GameSpy/PeerDefs.h"
 #include "GameNetwork/GameSpy/PeerThread.h"
@@ -834,11 +835,11 @@ void WOLLoginMenuUpdate( WindowLayout * layout, void *userData)
 			EnableLoginControls(TRUE);
 			// GeneralsX @feature fbraz3 07/10/2026 Handle update-required authentication failures
 			if (ev.payload == "UpdateRequired") {
-				UnicodeString msg(L"A newer version of GeneralsX is available. You must update before playing online.");
+				UnicodeString msg(L"A newer version of ZeroHour CrossPlay is available. You must update before playing online.");
 				ClearGSMessageBoxes();
 #ifdef SAGE_UPDATE_CHECK
 				GSMessageBoxOk(UnicodeString(L"Update Required"), msg, []() {
-					const char* url = UpdateChecker::getReleasesUrl();
+					const char* url = ForkUpdater::releasesPage();
 					if (url) {
 						NGMP::OpenURL(url);
 					}

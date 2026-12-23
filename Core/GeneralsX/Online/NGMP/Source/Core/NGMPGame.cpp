@@ -22,6 +22,7 @@
 #include "Common/MultiplayerSettings.h"
 #include "GameNetwork/NetworkInterface.h"
 #include "Common/GlobalData.h"
+#include "Common/version.h"
 #include "GameClient/View.h"
 #include "GameClient/InGameUI.h"
 #include <Lib/PathUtil.h>
@@ -367,6 +368,7 @@ void NGMPGame::resetLobbyRules()
 	m_lastAISettings = {};
 	m_nextLobbyRulesSend = {};
 	m_lobbyRulesAcknowledgements.clear();
+	m_versionChecks.clear();
 	setNoRushMinutes(0);
 	std::fill(std::begin(m_rushSlots), std::end(m_rushSlots), FALSE);
 }
@@ -437,25 +439,83 @@ Bool NGMPGame::hasLobbyRulesAgreement() const
 	if (!m_lobbyRulesRevision || getLobbyNoRushMinutes() != m_lastLobbyRulesMinutes || getAISettings() != m_lastAISettings)
 		return FALSE;
 
-	NetworkMesh *mesh = NGMP_OnlineServicesManager::GetNetworkMesh();
-	if (!mesh)
-		return FALSE;
-	std::lock_guard<std::recursive_mutex> lock(mesh->GetConnectionsMutex());
-	const auto &connections = mesh->GetAllConnections();
+	return getPlayersWithoutRulesAgreement().isEmpty();
+}
 
+UnicodeString NGMPGame::getPlayersWithoutRulesAgreement() const
+{
+	NetworkMesh *mesh = NGMP_OnlineServicesManager::GetNetworkMesh();
+	std::unique_lock<std::recursive_mutex> lock;
+	if (mesh)
+		lock = std::unique_lock<std::recursive_mutex>(mesh->GetConnectionsMutex());
+
+	UnicodeString names;
 	const Int localSlot = getLocalSlotNum();
 	for (Int i = 0; i < MAX_SLOTS; ++i)
 	{
 		if (i == localSlot || !m_Slots[i].isHuman())
 			continue;
-		const auto ack = m_lobbyRulesAcknowledgements.find(m_Slots[i].m_userID);
-		const auto peer = connections.find(m_Slots[i].m_userID);
-		if (peer == connections.end() || !peer->second.IsValid() ||
-			ack == m_lobbyRulesAcknowledgements.end() || ack->second.revision != m_lobbyRulesRevision ||
-			ack->second.connection != peer->second.m_hSteamConnection)
-			return FALSE;
+		if (mesh)
+		{
+			const auto &connections = mesh->GetAllConnections();
+			const auto ack = m_lobbyRulesAcknowledgements.find(m_Slots[i].m_userID);
+			const auto peer = connections.find(m_Slots[i].m_userID);
+			if (peer != connections.end() && peer->second.IsValid() &&
+				ack != m_lobbyRulesAcknowledgements.end() && ack->second.revision == m_lobbyRulesRevision &&
+				ack->second.connection == peer->second.m_hSteamConnection)
+				continue;
+		}
+		if (!names.isEmpty())
+			names.concat(L", ");
+		names.concat(m_Slots[i].getName().isEmpty() ? UnicodeString(L"?") : m_Slots[i].getName());
 	}
-	return TRUE;
+	return names;
+}
+
+// GeneralsX @feature ClaudeCode 23/12/2026 Players with another version never agree on the lobby rules, and the host
+// found out only when starting. Tell both sides who it is, once per player.
+UnicodeString NGMPGame::getNextVersionProblem()
+{
+	NetworkMesh *mesh = NGMP_OnlineServicesManager::GetNetworkMesh();
+	if (!mesh)
+		return UnicodeString::TheEmptyString;
+
+	constexpr auto patience = std::chrono::seconds(15);
+	const auto now = std::chrono::steady_clock::now();
+	const Bool isHost = amIHost();
+	std::lock_guard<std::recursive_mutex> lock(mesh->GetConnectionsMutex());
+	const auto &connections = mesh->GetAllConnections();
+
+	for (auto check = m_versionChecks.begin(); check != m_versionChecks.end(); )
+	{
+		const auto peer = connections.find(check->first);
+		check = peer == connections.end() || !peer->second.IsValid() ? m_versionChecks.erase(check) : std::next(check);
+	}
+
+	for (Int i = 0; i < MAX_SLOTS; ++i)
+	{
+		const int64_t userID = m_Slots[i].m_userID;
+		if (i == getLocalSlotNum() || !m_Slots[i].isHuman() || (!isHost && userID != m_hostUserID))
+			continue;
+		const auto peer = connections.find(userID);
+		if (peer == connections.end() || !peer->second.IsValid())
+			continue;
+
+		VersionCheck &check = m_versionChecks.try_emplace(userID, VersionCheck{ now }).first->second;
+		if (check.isSettled)
+			continue;
+		const Bool agrees = isHost
+			? m_lobbyRulesAcknowledgements.count(userID) != 0 : m_lobbyRulesRevision != 0;
+		if (!agrees && now - check.connectedSince < patience)
+			continue;
+
+		check.isSettled = TRUE;
+		if (!agrees)
+			return TheGameText->FETCH_OR_SUBSTITUTE_FORMAT("GUI:LobbyDifferentRelease",
+				L"%ls seems to have a different version of the game. The match can only start if everyone has ZeroHour CrossPlay %ls.",
+				m_Slots[i].getName().str(), TheVersion->getUnicodeProductVersion().str());
+	}
+	return UnicodeString::TheEmptyString;
 }
 
 // GeneralsX @feature Codex 16/12/2026 Negotiate the rule over the host's authenticated peer connection.
@@ -582,6 +642,9 @@ Bool NGMPGame::updateLobbyTransfer(UnicodeString &message)
 	}
 
 	const Bool rulesChanged = updateLobbyMessages();
+	message = getNextVersionProblem();
+	if (!message.isEmpty())
+		return rulesChanged; // The copying goes on in the next update
 	if (!LobbyTransfer::isTransferable(getMap()))
 	{
 		m_lobbyTransfer.stop();

@@ -1028,9 +1028,9 @@ static void StartPressed()
 		if (TheNGMPGame->amIHost() && !TheNGMPGame->hasLobbyRulesAgreement())
 		{
 			UnicodeString message;
-			message.format(TheGameText->FETCH_OR_SUBSTITUTE("GUI:LobbyRulesAwaitingPlayers",
-				L"Waiting for compatible players. Everyone needs GeneralsX %ls and the same simulation speed.").str(),
-				TheVersion->getUnicodeProductVersion().str());
+			message.format(TheGameText->FETCH_OR_SUBSTITUTE("GUI:LobbyRulesAwaitingNames",
+				L"Still waiting for: %ls. Everyone needs ZeroHour CrossPlay %ls and the same simulation speed.").str(),
+				TheNGMPGame->getPlayersWithoutRulesAgreement().str(), TheVersion->getUnicodeProductVersion().str());
 			GadgetListBoxAddEntryText(listboxGameSetupChat, message, GameSpyColor[GSCOLOR_DEFAULT], -1, -1);
 			return;
 		}

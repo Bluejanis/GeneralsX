@@ -40,13 +40,11 @@
 
 namespace
 {
-const char *const kApiUrl = "https://api.github.com/repos/Bluejanis/GeneralsX/releases/latest";
-const char *const kReleasesPage = "https://github.com/Bluejanis/GeneralsX/releases/latest";
-
 SDL_AtomicInt s_state = { ForkUpdater::STATE_IDLE };
 SDL_AtomicInt s_progress = { 0 };
 SDL_AtomicInt s_restart = { 0 };
 SDL_AtomicInt s_finished = { 1 };
+SDL_AtomicInt s_source = { 0 };
 bool s_started = false;
 char s_tag[128] = { 0 };
 
@@ -320,6 +318,22 @@ bool writeSmallFile(const std::string &path, const std::string &text)
 // ---------------------------------------------------------------------------
 // Background work: check, download, verify, unpack.
 // ---------------------------------------------------------------------------
+// GeneralsX @feature ClaudeCode 23/12/2026 The first address that has a release counts, so installs move along
+// with the project: until something is published at the new address, the old one answers.
+bool fetchLatestRelease(std::string *body, std::string *tag)
+{
+	for (int i = 0; i < (int)SDL_arraysize(ForkUpdater::SOURCES); ++i)
+	{
+		body->clear();
+		if (httpGet(ForkUpdater::SOURCES[i].apiUrl, body) && ForkUpdater::extractString(*body, "tag_name", tag))
+		{
+			SDL_SetAtomicInt(&s_source, i);
+			return true;
+		}
+	}
+	return false;
+}
+
 void runCheck()
 {
 	const char *local = localTag();
@@ -327,7 +341,7 @@ void runCheck()
 
 	std::string body;
 	std::string remote;
-	if (!httpGet(kApiUrl, &body) || !ForkUpdater::extractString(body, "tag_name", &remote))
+	if (!fetchLatestRelease(&body, &remote))
 	{
 		setState(ForkUpdater::STATE_FAILED);
 		return;
@@ -409,8 +423,12 @@ int SDLCALL workerThread(void *)
 
 bool parseRelease(const char *tag, int out[6])
 {
+	// "1.6.14-bluejanis-2026-12-23" before the project moved, "1.7.0-crossplay-2027-01-05" since.
 	int used = 0;
-	if (!tag || sscanf(tag, "%d.%d.%d-bluejanis-%d-%d-%d%n", &out[0], &out[1], &out[2], &out[3], &out[4], &out[5], &used) != 6)
+	char name[16];
+	if (!tag || sscanf(tag, "%d.%d.%d-%15[a-z]-%d-%d-%d%n", &out[0], &out[1], &out[2], name, &out[3], &out[4], &out[5], &used) != 7)
+		return false;
+	if (strcmp(name, "bluejanis") != 0 && strcmp(name, "crossplay") != 0)
 		return false;
 	// "-preview", "-rc" and the like are never offered.
 	return tag[used] == '\0';
@@ -538,7 +556,7 @@ void ForkUpdater::requestRestart()
 
 const char *ForkUpdater::releasesPage()
 {
-	return kReleasesPage;
+	return SOURCES[SDL_GetAtomicInt(&s_source)].page;
 }
 
 bool ForkUpdater::installAtStartup(int argc, char **argv, int *exitCode)

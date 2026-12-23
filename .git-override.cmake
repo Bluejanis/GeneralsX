@@ -9,7 +9,7 @@ if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/.git-release-tags")
     # Written by build-linux-flatpak.sh, because the Flatpak build runs in a sandbox
     file(READ "${CMAKE_CURRENT_LIST_DIR}/.git-release-tags" GENERALS_GIT_OVERRIDE_RELEASE_NAME)
 else()
-    execute_process(COMMAND "${_fork_git}" tag --points-at HEAD --list "*-bluejanis-*" --sort=-v:refname
+    execute_process(COMMAND "${_fork_git}" tag --points-at HEAD --list "*-bluejanis-*" "*-crossplay-*" --sort=-v:refname
         WORKING_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}"
         OUTPUT_VARIABLE GENERALS_GIT_OVERRIDE_RELEASE_NAME OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
     # GeneralsX @bugfix ClaudeCode 21/12/2026 A local build with uncommitted changes, or of a commit
@@ -26,7 +26,7 @@ else()
         endif()
     endif()
     if(GENERALS_GIT_OVERRIDE_RELEASE_NAME STREQUAL "" OR GENERALS_GIT_OVERRIDE_IS_DIRTY STREQUAL "true")
-        execute_process(COMMAND "${_fork_git}" describe --tags --abbrev=0 --match "*-bluejanis-*" HEAD
+        execute_process(COMMAND "${_fork_git}" describe --tags --abbrev=0 --match "*-bluejanis-*" --match "*-crossplay-*" HEAD
             WORKING_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}"
             OUTPUT_VARIABLE _fork_last OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
         set(GENERALS_GIT_OVERRIDE_RELEASE_NAME "")

@@ -1,55 +1,56 @@
 <p align="center">
-  <img src="assets/generalsx-zh_icon.png" alt="GeneralsX Logo" width="128" height="128">
+  <img src="assets/generalsx-zh_icon.png" alt="ZeroHour CrossPlay logo" width="128" height="128">
 </p>
 
-<h1 align="center">GeneralsX</h1>
+<h1 align="center">ZeroHour CrossPlay</h1>
 
 <p align="center">
-  <strong>Play Command & Conquer: Generals – Zero Hour on Windows, macOS and Linux, together in cross-platform multiplayer.</strong>
+  <strong>Play Command & Conquer: Generals – Zero Hour together on Windows, macOS and Linux, with multiplayer savegames and smarter AI players.</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Bluejanis/GeneralsX/releases/latest"><img src="https://img.shields.io/github/v/release/Bluejanis/GeneralsX?display_name=tag&style=flat&label=Release" alt="GitHub Release"></a>
-  <a href="https://github.com/fbraz3/GeneralsX/wiki"><img src="https://img.shields.io/badge/Wiki-Documentation-blue.svg" alt="Project Wiki"></a>
+  <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/ZeroHour-CrossPlay/ZeroHour-CrossPlay?display_name=tag&style=flat&label=Release" alt="Latest release"></a>
 </p>
 
 ---
 
-**GeneralsX** lets you run **Command & Conquer: Generals** and **Zero Hour** natively on **Windows, macOS and Linux**. Built on a modern open-source engine stack, it brings back smooth gameplay, seamless cross-platform online multiplayer, and full compatibility with original campaigns, mods, and replays on modern computers.
+**ZeroHour CrossPlay** runs Zero Hour natively on modern computers. It is made for playing with friends, with or against the AI: matches can be saved and continued another day, a lost connection doesn't end the evening, and the AI puts up a better fight.
 
-## ⭐ Added in This Version
+It is a free, open-source and independent fork of [GeneralsX](https://github.com/fbraz3/GeneralsX), maintained by [Bluejanis](https://github.com/Bluejanis). You need your own copy of the original game.
 
+## ⭐ What's Different
+
+### Playing together
 - 💾 **Multiplayer savegames**: Save a match in the quit menu and continue it later with **Load Game** in the lobby. Players who don't have the save get a copy from the host (in online lobbies only if the lobby has a password).
 - 🗺️ **Custom maps are copied in the lobby**: Players who don't have the host's map get it before the match starts.
 - 🔌 **Lost connections don't end the match**: The match is saved automatically. In LAN lobbies, the host's lobby then reopens with this save and the other players join again by themselves.
+- 🔄 **Automatic updates**: The game downloads new releases and installs them when you quit, so everyone has the same version.
 - ⌨️ **Grid hotkeys and custom key bindings**: Commands follow their position on the keyboard, and the buttons show the keys of your keyboard layout.
-- 🤖 **Fair AI allies**: AI players don't take the supplies of their own team.
 
-## ✨ Highlights
+### Smarter AI players
+- 🛡️ **They fight as an army**: Units at home defend together, and attacks are weighed against the enemy army they have seen.
+- 🎯 **They react to you**: They build counters to your units, keep out of known defences and minefields, and clear garrisons with the right weapons.
+- 🧨 **They use their faction**: Raptor strikes, GLA tunnel attacks, hijacked dozers, early Helix and Chinook raids.
+- 🤝 **They are fair allies**: AI players don't take the supplies of their own team.
+- ⚖️ **They can play without cheats** (experimental): Pick a "no cheats" entry in the player list, and that AI gets no bonus money.
 
-- 🌐 **Cross-Play Online Multiplayer**: Native online matchmaking and lobbies powered by **GeneralsOnline (NGMP)**. Play seamlessly across **macOS, Linux, and Windows** without GameSpy, Hamachi, or VLAN tools.
-- 💻 **Native Modern Performance**: Runs natively on **macOS** (Apple Silicon), **Linux** (x86_64), and **Windows**. No legacy 32-bit baggage.
-- 🌋 **Modern Graphics**: Replaces the ancient DirectX 8 backend with Vulkan translation via DXVK for smooth performance on modern monitors and GPUs.
-- 🔊 **Updated Audio & Video**: Crystal-clear cross-platform audio powered by **MiniAudio** and full video cinematics support via FFmpeg.
-- 🎯 **100% Retail Compatibility**: Full support for original singleplayer campaigns, Skirmish vs AI, replays, and community mods.
-- 📦 **Generals & Zero Hour**: Play both the base game and the expansion from a unified, modern codebase.
-- 🌍 **Browser version by fbraz3**: Zero Hour single-player at **[play.generalsx.org](https://play.generalsx.org/)**, without the additions above.
+### Built on GeneralsX
+- 🌐 **Cross-play**: Online lobbies through **GeneralsOnline (NGMP)** and LAN lobbies, across Windows, macOS (Apple Silicon) and Linux (x86_64).
+- 🌋 **Modern graphics, audio and video**, without the old 32-bit and DirectX 8 parts.
+- 🎯 **The original game**: Campaigns, Generals Challenge and skirmish.
 
 ---
 
 ## 🚀 Getting Started
 
 ### Download & Play
-Ready-to-run Zero Hour releases of this fork are available for Windows (x64), macOS (Apple Silicon) and Linux (x64, Flatpak):
-
-* 📦 **[Download the latest release](https://github.com/Bluejanis/GeneralsX/releases/latest)**
-* 🎮 **[Get the original game on Steam](https://store.steampowered.com/app/2732960/Command__Conquer_Generals_Zero_Hour/)** – Its game files are required
-* 📖 **[Installation & Game Data Setup Guide](https://github.com/fbraz3/GeneralsX/wiki)**
-
-> *Note: GeneralsX is an engine recreation and requires original game data files from a legitimate copy of Command & Conquer: Generals / Zero Hour (The First Decade, EA App, Steam, or retail CDs).*
+* 📦 **[Download the latest release](../../releases/latest)** for Windows (x64), macOS (Apple Silicon) or Linux (x64, Flatpak)
+* 🎮 **[Get the original game on Steam](https://store.steampowered.com/app/2732960/Command__Conquer_Generals_Zero_Hour/)**, its game files are required (The First Decade, the EA App and retail CDs work too)
+* 📖 **[Installation and game data guide](https://github.com/fbraz3/GeneralsX/wiki)** in the GeneralsX wiki, the steps are the same
+* 🐞 **[Report a problem](../../issues)**, with your version from the options menu
 
 ### 🤝 Play Together
-All players need the same release.
+**All players need the same release.** Players with another version can't join on the network. Online, the lobby names them and the match doesn't start.
 
 **Start a match**
 1. Open **Multiplayer**, then **Online** to play over the internet, or **Network** to play on the same network.
@@ -65,8 +66,6 @@ All players need the same release.
 - **Network**: The host's lobby reopens with this save and the others join it automatically.
 - **Online**: The host creates a new game with a password and chooses the save with **Load Game**.
 
-The only exception to the same release: online, you can also play with [fbraz3's GeneralsX](https://github.com/fbraz3/GeneralsX) 1.5.0. Those players need to have the map already and can't continue saved matches.
-
 ### 📂 Asset Paths & Launcher Workspaces
 GeneralsX automatically resolves game assets from multiple sources, preferring complete local workspaces (e.g., [GenHub](https://github.com/community-outpost/GenHub) profiles or portable setups) over the system registry. You can also specify asset paths explicitly:
 * **Command-line**: Pass `-assetPath "<path>"` (and `-generalsAssetPath "<path>"` for base Generals data in Zero Hour).
@@ -74,12 +73,6 @@ GeneralsX automatically resolves game assets from multiple sources, preferring c
 * **Options.ini override**: Add `[Paths]` with `AssetPath = .\` and `GeneralsAssetPath = .\ZH_Generals\`.
 
 See the [Running from a Launcher or Portable Workspace Guide](https://github.com/fbraz3/GeneralsX/wiki/How-to-Install-GeneralsX#running-from-a-launcher-or-portable-workspace) for complete details.
-
----
-
-## 📱 Ecosystem & Community Ports
-
-The flexibility and modern foundation of GeneralsX have enabled several community-driven ports across mobile and web platforms. Check out our **[Ecosystem & Community Ports discussion](https://github.com/fbraz3/GeneralsX/discussions/436)** to explore highlighted forks and community projects—or share one of your own!
 
 ---
 
@@ -127,24 +120,23 @@ For complete prerequisites, Docker workflows, and packaging guides, check the Wi
 
 ---
 
-## 📜 Project Lineage & Credits
+## 🤖 Contributing
 
-GeneralsX stands on the shoulders of the RTS community and open-source pioneers:
-
-* **[Westwood Studios & EA](https://www.ea.com/)** for creating the Command & Conquer: Generals universe.
-* **[TheSuperHackers](https://github.com/TheSuperHackers/GeneralsGameCode)** for foundational code modernization, stability fixes, and upstream preservation.
-* **[fbraz3](https://github.com/fbraz3/GeneralsX)** for creating GeneralsX, the cross-platform port that this fork is based on.
-* **[Fighter19](https://github.com/Fighter19) & [feliwir](https://github.com/feliwir)** for early reference work pioneering SDL3, DXVK, and OpenAL in Zero Hour.
+Contributions are welcome, **including work done by AI agents**. Much of this project is written with them. What counts is that a change does what it says and was tested, see the [AI Contribution Policy](AI_POLICY.md) and the [Contributing Guide](CONTRIBUTING.md).
 
 ---
 
-## 💖 Contributing
+## 📜 Project Lineage & Credits
 
-- **[Contributing Guide](CONTRIBUTING.md)** – Contributions are welcome! Check our issues and pull request guidelines before opening a PR.
+* **[Westwood Studios & EA](https://www.ea.com/)** created the Command & Conquer: Generals universe and released the source code.
+* **[TheSuperHackers](https://github.com/TheSuperHackers/GeneralsGameCode)** modernized and stabilized that code.
+* **[fbraz3](https://github.com/fbraz3/GeneralsX)** created GeneralsX, the cross-platform port that this fork is based on.
+* **[Fighter19](https://github.com/Fighter19) & [feliwir](https://github.com/feliwir)** did the early work on SDL3, DXVK, and OpenAL in Zero Hour.
 
 ---
 
 ## 📄 License
 
-See the [LICENSE](./LICENSE.md) file for details.  
-*EA has not endorsed and does not support this product. Command & Conquer is a trademark of Electronic Arts Inc.*
+GPL v3 with additional terms, see the [LICENSE](./LICENSE.md) file.
+
+*EA has not endorsed and does not support this product. Command & Conquer is a trademark of Electronic Arts Inc. ZeroHour CrossPlay is not affiliated with EA, GeneralsX or GeneralsOnline.*

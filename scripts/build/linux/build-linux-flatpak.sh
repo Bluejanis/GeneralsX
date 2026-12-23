@@ -117,7 +117,7 @@ BUILDER_ARGS=(
 # Fork: .git-override.cmake is part of the repository and reads the release tag from this file
 RELEASE_TAGS_FILE="${PROJECT_ROOT}/.git-release-tags"
 trap 'rm -f "${RELEASE_TAGS_FILE}"' EXIT
-git -C "${PROJECT_ROOT}" tag --points-at HEAD --list "*-bluejanis-*" --sort=-v:refname > "${RELEASE_TAGS_FILE}"
+git -C "${PROJECT_ROOT}" tag --points-at HEAD --list "*-bluejanis-*" "*-crossplay-*" --sort=-v:refname > "${RELEASE_TAGS_FILE}"
 
 if [[ -n "${NGMP_DEFAULT_HOST:-}" ]] || [[ -n "${NGMP_SERVER_HOST:-}" ]] || [[ -n "${NGMP_SERVER_PORT:-}" ]] || [[ -n "${NGMP_USE_SSL:-}" ]] || [[ -n "${NGMP_WEB_PORTAL_URL:-}" ]] || [[ -n "${NGMP_MOTD_URL:-}" ]]; then
     HOST_VAL="${NGMP_SERVER_HOST:-${NGMP_DEFAULT_HOST:-localhost}}"

@@ -323,7 +323,11 @@ UnicodeString Version::getUnicodeBuildUserOrGitCommitAuthorName() const
 UnicodeString Version::getUnicodeProductTitle() const
 {
 	// @todo Make configurable
+#if RTS_ZEROHOUR
+	return L"ZeroHour CrossPlay";
+#else
 	return L"GeneralsX";
+#endif
 }
 
 UnicodeString Version::getUnicodeProductVersion() const
@@ -494,7 +498,12 @@ UnicodeString Version::getUnicodeProjectWatermark() const
 		snprintf(versionSuffix, sizeof(versionSuffix), " - %s", formattedTag);
 	}
 
-	snprintf(finalCredit, sizeof(finalCredit), "GeneralsX - Cross Platform C&C Generals%s", versionSuffix);
+#if RTS_ZEROHOUR
+	const char *const project = "ZeroHour CrossPlay - based on GeneralsX";
+#else
+	const char *const project = "GeneralsX - Cross Platform C&C Generals";
+#endif
+	snprintf(finalCredit, sizeof(finalCredit), "%s%s", project, versionSuffix);
 
 	UnicodeString watermark;
 	watermark.translate(finalCredit);

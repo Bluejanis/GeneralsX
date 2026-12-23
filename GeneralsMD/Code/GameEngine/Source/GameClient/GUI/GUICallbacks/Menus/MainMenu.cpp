@@ -1297,11 +1297,11 @@ void MainMenuUpdate( WindowLayout *layout, void *userData )
 				if (tag && tag[0] != '\0')
 				{
 					char buf[256];
-					snprintf(buf, sizeof(buf), "A newer version of GeneralsX (%s) is available. You must update before playing online.", tag);
+					snprintf(buf, sizeof(buf), "A newer version of ZeroHour CrossPlay (%s) is available. You must update before playing online.", tag);
 					msg = NGMP::UTF8ToUnicode(buf);
 				}
 				GSMessageBoxOk(UnicodeString(L"Update Required"), msg, []() {
-					const char* url = UpdateChecker::getReleasesUrl();
+					const char* url = ForkUpdater::releasesPage();
 					if (url)
 					{
 						NGMP::OpenURL(url);
@@ -1993,12 +1993,12 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 						const char* tag = UpdateChecker::getLatestTag();
 						if (tag && tag[0] != '\0') {
 							char buf[256];
-							snprintf(buf, sizeof(buf), "A newer version of GeneralsX (%s) is available. You must update before playing online.", tag);
+							snprintf(buf, sizeof(buf), "A newer version of ZeroHour CrossPlay (%s) is available. You must update before playing online.", tag);
 							msg = NGMP::UTF8ToUnicode(buf);
 						}
 						ClearGSMessageBoxes();
 						GSMessageBoxOk(UnicodeString(L"Update Required"), msg, []() {
-							const char* url = UpdateChecker::getReleasesUrl();
+							const char* url = ForkUpdater::releasesPage();
 							if (url) {
 								NGMP::OpenURL(url);
 							}

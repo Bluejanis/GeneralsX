@@ -67,7 +67,22 @@ namespace ForkUpdater
 	// Returns the exit code to use.
 	int finishAtExit(int exitCode);
 
+	// The page to download the latest release by hand.
 	const char *releasesPage();
+
+	// Where releases are published, best first: the project moved from Bluejanis/GeneralsX to the ZeroHour-CrossPlay
+	// organization. The old address keeps the last release from before the move for installs that do not know the new one.
+	struct Source
+	{
+		const char *apiUrl;
+		const char *page;
+	};
+	constexpr Source SOURCES[] = {
+		{ "https://api.github.com/repos/ZeroHour-CrossPlay/ZeroHour-CrossPlay/releases/latest",
+			"https://github.com/ZeroHour-CrossPlay/ZeroHour-CrossPlay/releases/latest" },
+		{ "https://api.github.com/repos/Bluejanis/GeneralsX/releases/latest",
+			"https://github.com/Bluejanis/GeneralsX/releases/latest" },
+	};
 
 	// Pure helpers, exposed for tests.
 	bool isNewerRelease(const char *remoteTag, const char *localTag);

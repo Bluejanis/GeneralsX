@@ -53,6 +53,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameNetwork/FileTransfer.h"
 #include "GameNetwork/LANAPICallbacks.h"
+#include "Common/version.h"
 #include "GameNetwork/networkutil.h"
 
 LANAPI *TheLAN = nullptr;
@@ -86,7 +87,9 @@ UnicodeString LANAPIInterface::getErrorStringFromReturnType( ReturnType ret )
 			return TheGameText->fetch("LAN:ErrorDuplicateName");
 		// GeneralsX @feature Captain97r 26/11/2026 Explain a simulation profile mismatch when a LAN join is refused.
 		case RET_SIMULATION_MISMATCH:
-			return TheGameText->FETCH_OR_SUBSTITUTE("LAN:SimulationProfileMismatch", L"All players must use the same simulation rate and compatible game builds.");
+			return TheGameText->FETCH_OR_SUBSTITUTE_FORMAT("LAN:DifferentRelease",
+				L"The host has a different version of the game. All players need the same release and simulation speed. You have %ls.",
+				TheVersion->getUnicodeProductVersion().str());
 		case RET_CRC_MISMATCH:
 			return TheGameText->fetch("LAN:ErrorCRCMismatch");
 		case RET_GAME_STARTED:

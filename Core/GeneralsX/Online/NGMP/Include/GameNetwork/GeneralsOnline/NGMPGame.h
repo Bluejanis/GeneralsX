@@ -119,6 +119,15 @@ private:
 	};
 	std::map<int64_t, LobbyRuleAck> m_lobbyRulesAcknowledgements;
 
+	// Who is told apart from a player whose connection is still being set up: connected, but silent for a while.
+	struct VersionCheck
+	{
+		std::chrono::steady_clock::time_point connectedSince;
+		Bool isSettled = FALSE;		///< The version matches, or the difference was reported
+	};
+	std::map<int64_t, VersionCheck> m_versionChecks;
+	UnicodeString getNextVersionProblem();
+
 	Bool updateLobbyMessages();
 	void resetLobbyRules();
 	void updateMapAvailability();
@@ -167,6 +176,7 @@ public:
 	Int getLobbyNoRushMinutes() const;
 	void restoreRematchSettings();
 	Bool hasLobbyRulesAgreement() const;
+	UnicodeString getPlayersWithoutRulesAgreement() const;		///< For the host, comma-separated names
 	// For the online test driver's log.
 	uint32_t qaRulesRevision() const { return m_lobbyRulesRevision; }
 	size_t qaAckCount() const { return m_lobbyRulesAcknowledgements.size(); }

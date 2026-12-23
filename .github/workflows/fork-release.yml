@@ -4,10 +4,12 @@ on:
   push:
     tags:
       - "*-bluejanis-*"
+      - "*-crossplay-*"
     # Explicit release branches allow authorized API-based publication when
     # tag creation is unavailable to the initiating client.
     branches:
       - "release/*-bluejanis-*"
+      - "release/*-crossplay-*"
 
 permissions:
   contents: read
@@ -71,7 +73,7 @@ jobs:
           tag_args=(--verify-tag)
           if [[ $GITHUB_REF_TYPE == branch ]]; then
             release_tag="${GITHUB_REF_NAME#release/}"
-            [[ $release_tag =~ ^[0-9]+\.[0-9]+\.[0-9]+-bluejanis-[0-9]{4}-[0-9]{2}-[0-9]{2}(-[a-zA-Z0-9.-]+)?$ ]]
+            [[ $release_tag =~ ^[0-9]+\.[0-9]+\.[0-9]+-(bluejanis|crossplay)-[0-9]{4}-[0-9]{2}-[0-9]{2}(-[a-zA-Z0-9.-]+)?$ ]]
             # Do not create or reuse a version tag pointing at a different commit.
             tag_refs=$(git ls-remote origin "refs/tags/$release_tag" "refs/tags/$release_tag^{}")
             if [[ -n $tag_refs ]]; then
@@ -97,7 +99,7 @@ jobs:
             fi
           else
             gh release create "$release_tag" "${tag_args[@]}" --draft \
-              --title "GeneralsX $release_tag" --notes-file .github/fork-release-notes.md
+              --title "ZeroHour CrossPlay $release_tag" --notes-file .github/fork-release-notes.md
           fi
           gh release upload "$release_tag" "$macos" "$windows" "$linux" --clobber
           prerelease=false
