@@ -262,5 +262,23 @@ enum AIRules
 	// the base. A China Rush AI against USA keeps two Gattling tanks behind the pile its nearest Supply Center draws
 	// from and shoots the Chinooks as they land; the Nuke tank rush trains them besides its Battlemasters.
 	AI_RULES_SUPPLY_AMBUSH,
-	AI_RULES_CURRENT = AI_RULES_SUPPLY_AMBUSH
+	// GeneralsX @bugfix ClaudeCode 23/12/2026 Janis: the Helix or Combat Chinook opening was chosen anew every second
+	// from the current enemy's known faction. Turning on an enemy not yet seen, the Rush AI stopped training the Helix
+	// with its Airfield already built (3 of 6 test games). The opening now stays once chosen.
+	AI_RULES_STEADY_AIR_RAID,
+	// GeneralsX @feature ClaudeCode 23/12/2026 Janis: a Helix cannot outfly jets. It kills them on the ground, or the
+	// Airfield before it has any: parked jets first, then a jetless Airfield, then supply trucks and workers.
+	AI_RULES_HELIX_GROUNDS_JETS,
+	// GeneralsX @feature ClaudeCode 23/12/2026 Janis: one Gattling at each USA supply pile, not two at the nearest.
+	AI_RULES_AMBUSH_EACH_SUPPLY,
+	// GeneralsX @feature ClaudeCode 23/12/2026 Janis: dozers and workers clear mines; players do it rarely, where the
+	// mines keep killing their units. A GLA worker may come out of the tunnel nearest the mines.
+	AI_RULES_MINE_CLEARING,
+	// GeneralsX @feature ClaudeCode 23/12/2026 Janis: a GLA Rush AI digs a tunnel hidden on the flank of the enemy base,
+	// loads its army into the network at home meanwhile and attacks out of the tunnel when it opens.
+	AI_RULES_HIDDEN_TUNNEL,
+	// GeneralsX @feature ClaudeCode 23/12/2026 Janis: GLA attack waves ride the tunnel network. Where the enemy base is
+	// far, the AI digs a forward tunnel short of it; wave units near a home tunnel go in there and come out forward.
+	AI_RULES_TUNNEL_WAVES,
+	AI_RULES_CURRENT = AI_RULES_TUNNEL_WAVES
 };

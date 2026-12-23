@@ -183,11 +183,17 @@ void AIPlayer::doRushOpening()
 
 	const Bool chinaMirror = china && rushHasKnownOpponent("China");
 	const Bool opposingAirForce = rushHasKnownOpponent("AmericaAirForceGeneral");
-	const Bool helixOpening = china && !chinaMirror && !opposingAirForce && !nuclearTankRush() &&
+	Bool helixOpening = china && !chinaMirror && !opposingAirForce && !nuclearTankRush() &&
 		(rushHasKnownOpponent("America") || rushHasKnownOpponent("GLA"));
 	const Bool airMirror = side == "AmericaAirForceGeneral" && opposingAirForce;
-	const Bool chinookOpening = TheGameLogic->followsAIRules(AI_RULES_GUNSHIP_RUSH) && side == "AmericaAirForceGeneral" &&
+	Bool chinookOpening = TheGameLogic->followsAIRules(AI_RULES_GUNSHIP_RUSH) && side == "AmericaAirForceGeneral" &&
 		!opposingAirForce && !rushHasKnownOpponent("China") && (rushHasKnownOpponent("America") || rushHasKnownOpponent("GLA"));
+	// Once chosen, the air raid stays: the enemy faced next may be one not seen yet.
+	if (TheGameLogic->followsAIRules(AI_RULES_STEADY_AIR_RAID) && m_airRaidOpening != 0)
+	{
+		helixOpening = m_airRaidOpening == 1 && !nuclearTankRush();
+		chinookOpening = m_airRaidOpening == 2;
+	}
 	const Bool helixGunners = gunshipRule && helixOpening && side == "ChinaInfantryGeneral";
 	if (gunshipRule)
 		m_airRaidOpening = helixOpening ? 1 : chinookOpening ? 2 : 0;
@@ -305,7 +311,7 @@ void AIPlayer::doRushOpening()
 			Int gattlings = 0;
 			for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 				gattlings += o->getControllingPlayer() == m_player && !o->isEffectivelyDead() && strstr(o->getTemplate()->getName().str(), "TankGattling");
-			if (gattlings < 2)
+			if (gattlings < (TheGameLogic->followsAIRules(AI_RULES_AMBUSH_EACH_SUPPLY) ? m_ambushWanted : 2))
 				queueRushUnit("TankGattling");
 		}
 	}
@@ -497,16 +503,31 @@ void MaverickAI::rushUseHelix(Object *helix, Player *player, const Coord3D &home
 			huntersIn += rider && strstr(rider->getTemplate()->getName().str(), "TankHunter") != nullptr;
 			gunnersIn += rider && strstr(rider->getTemplate()->getName().str(), "MiniGunner") != nullptr;
 		}
-	// Minigunners are waited for only while one is near and on its way.
+	// GeneralsX @bugfix ClaudeCode 23/12/2026 Janis: with two Minigunners wanted, Tank Hunters on their way filled
+	// the seats kept for them, and a full Helix waited for good for a Minigunner that could not get in.
+	const Bool steady = TheGameLogic->followsAIRules(AI_RULES_STEADY_AIR_RAID);
+	const Bool full = steady && contain->getContainCount() >= UnsignedInt(contain->getContainMax());
+	// Minigunners are waited for only while one is near and on its way (from the steady raid on: and can get in).
 	Bool gunnerComing = FALSE;
 	for (Object *o = TheGameLogic->getFirstObject(); withGunners && gunnersIn < gunnersWanted && o && !gunnerComing; o = o->getNextObject())
 		gunnerComing = o->getControllingPlayer() == player && !o->isEffectivelyDead() && !o->isContained() &&
 		    strstr(o->getTemplate()->getName().str(), "MiniGunner") &&
-		    sqr(o->getPosition()->x - pos.x) + sqr(o->getPosition()->y - pos.y) <= sqr(650.0f);
-	if (withGunners ? (huntersIn >= 3 && (gunnersIn >= gunnersWanted || !gunnerComing)) : contain->getContainCount() >= 3)
+		    sqr(o->getPosition()->x - pos.x) + sqr(o->getPosition()->y - pos.y) <= sqr(650.0f) &&
+		    (!steady || contain->isValidContainerFor(o, TRUE));
+	if (full || (withGunners ? (huntersIn >= 3 && (gunnersIn >= gunnersWanted || !gunnerComing)) : contain->getContainCount() >= 3))
 	{
 		Object *target = nullptr;
 		Real best = 0.0f;
+		// Jets on the ground first, then an Airfield without jets, then supply trucks and workers.
+		const Bool groundsJets = TheGameLogic->followsAIRules(AI_RULES_HELIX_GROUNDS_JETS);
+		Int targetRank = 3;
+		auto knownJetOf = [&](const Player *owner) {
+			for (Object *jet = TheGameLogic->getFirstObject(); jet; jet = jet->getNextObject())
+				if (jet->getControllingPlayer() == owner && jet->isKindOf(KINDOF_AIRCRAFT) && jet->isKindOf(KINDOF_CAN_ATTACK) &&
+				    !jet->isEffectivelyDead() && maverickKnowsAbout(jet, player->getPlayerIndex()))
+					return TRUE;
+			return FALSE;
+		};
 		for (Object *enemy = TheGameLogic->getFirstObject(); enemy; enemy = enemy->getNextObject())
 		{
 			if (enemy->isEffectivelyDead() || enemy->isContained() || player->getRelationship(enemy->getTeam()) != ENEMIES ||
@@ -528,6 +549,23 @@ void MaverickAI::rushUseHelix(Object *helix, Player *player, const Coord3D &home
 				}
 				return;
 			}
+			if (groundsJets)
+			{
+				Int rank = 3;
+				if (enemy->isKindOf(KINDOF_AIRCRAFT) && enemy->isKindOf(KINDOF_CAN_ATTACK) && !enemy->isAirborneTarget())
+					rank = 0;
+				else if (enemy->isKindOf(KINDOF_FS_AIRFIELD) && !knownJetOf(enemy->getControllingPlayer()))
+					rank = 1;
+				else if (enemy->isKindOf(KINDOF_HARVESTER) || enemy->isKindOf(KINDOF_CASH_GENERATOR))
+					rank = 2;
+				if (rank < targetRank || (rank == targetRank && rank < 3 && distance < best))
+				{
+					target = enemy;
+					best = distance;
+					targetRank = rank;
+				}
+				continue;
+			}
 			if ((enemy->isKindOf(KINDOF_HARVESTER) || enemy->isKindOf(KINDOF_CASH_GENERATOR)) &&
 				(!target || distance < best))
 			{
@@ -535,6 +573,10 @@ void MaverickAI::rushUseHelix(Object *helix, Player *player, const Coord3D &home
 				best = distance;
 			}
 		}
+		// A jet on the ground or an empty Airfield is taken at once, even from another target.
+		if (groundsJets && target && targetRank < 2 && ai->getGoalObject() != target && ai->getCurrentVictim() != target &&
+		    !ai->isIdle())
+			ai->aiIdle(CMD_FROM_AI);
 		if (target && ai->isIdle())
 		{
 			ai->aiAttackObject(target, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
@@ -548,8 +590,16 @@ void MaverickAI::rushUseHelix(Object *helix, Player *player, const Coord3D &home
 	}
 	UnsignedInt spare = contain->getContainMax() - contain->getContainCount();
 	Int gunnersBoarding = gunnersIn;
+	// Riders already on their way take their seats now.
+	for (Object *o = TheGameLogic->getFirstObject(); steady && o && spare > 0; o = o->getNextObject())
+		if (o->getControllingPlayer() == player && !o->isEffectivelyDead() && !o->isContained() && o->getAI() &&
+		    o->getAI()->getGoalObject() == helix)
+		{
+			--spare;
+			gunnersBoarding += withGunners && strstr(o->getTemplate()->getName().str(), "MiniGunner") != nullptr;
+		}
 	// Seats kept for the Minigunners still to come.
-	const UnsignedInt keep = UnsignedInt(max(0, gunnersWanted - gunnersIn));
+	const UnsignedInt keep = UnsignedInt(max(0, gunnersWanted - (steady ? gunnersBoarding : gunnersIn)));
 	UnsignedInt hunterSeats = spare > keep ? spare - keep : 0;
 	for (Object *ally = TheGameLogic->getFirstObject(); ally && spare > 0; ally = ally->getNextObject())
 	{
@@ -561,7 +611,8 @@ void MaverickAI::rushUseHelix(Object *helix, Player *player, const Coord3D &home
 			continue;
 		AIUpdateInterface *gunner = ally->getAI();
 		if (!gunner || gunner->isAttacking() ||
-			(ally->getTeam() != player->getDefaultTeam() && !gunner->isIdle()))
+			(ally->getTeam() != player->getDefaultTeam() && !gunner->isIdle()) ||
+			(steady && gunner->getGoalObject() == helix))
 			continue;
 		const Coord3D &candidate = *ally->getPosition();
 		if (sqr(pos.x - candidate.x) + sqr(pos.y - candidate.y) <= sqr(650.0f))

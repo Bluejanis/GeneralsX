@@ -257,7 +257,8 @@ void AIPlayer::prepareSneakAttack()
 			sneakAttack = power;
 		if (!o->isKindOf(KINDOF_STRUCTURE) || !o->getContain() || !o->getContain()->isTunnelContain())
 			continue;
-		const Bool sneak = isSneakAttackTunnel(o);
+		// The hidden tunnel opens like a Sneak Attack's exit.
+		const Bool sneak = isSneakAttackTunnel(o) || (TheGameLogic->followsAIRules(AI_RULES_HIDDEN_TUNNEL) && isHiddenTunnel(o));
 		if (sneak && o->getID() > m_sneakExit)
 			exit = o;
 		if (!sneak)
@@ -281,6 +282,15 @@ void AIPlayer::prepareSneakAttack()
 		m_sneakLoadStart = 0;
 		if (TheGlobalData->m_aiTrace)
 			printf("GX_SNEAK_EXIT %u %d %d\n", now, m_player->getPlayerIndex(), tunnels->getContainCount());
+		if (isHiddenTunnel(exit))
+		{
+			m_hiddenUsed = TRUE;
+			if (TheGlobalData->m_aiTrace)
+				printf("GX_HIDDEN_TUNNEL_OPEN %u %d %d %d\n", now, m_player->getPlayerIndex(), int(exit->getID()), tunnels->getContainCount());
+			exit->getContain()->orderAllPassengersToExit(CMD_FROM_AI, FALSE);
+			m_strategy = "Hidden tunnel attack";
+			return;
+		}
 		exit->getContain()->orderAllPassengersToExit(CMD_FROM_AI, FALSE);
 		m_strategy = "Sneak attack";
 		return;
@@ -353,6 +363,14 @@ void AIPlayer::prepareSneakAttack()
 		}
 	}
 
+	// The army waits in the network while the hidden tunnel is dug.
+	if (!sneakAttack && entrance && TheGameLogic->followsAIRules(AI_RULES_HIDDEN_TUNNEL) && hiddenTunnelDigging())
+	{
+		m_sneakLoading = TRUE;
+		load(FALSE);
+		m_strategy = "Loading hidden tunnel";
+		return;
+	}
 	if (!sneakAttack || !entrance)
 	{
 		m_sneakLoadStart = 0;

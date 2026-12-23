@@ -323,7 +323,10 @@ void AIPlayer::doTactics()
 	rememberEnemyArmy( now );
 	driveNuclearTanks( now );
 	keepOutOfMines( now );
+	clearMines( now );
 	ambushSupplies( now );
+	digForwardTunnel( now );
+	driveTunnelRides( now );
 	buyMinesForExposedBuildings( now );
 
 	const Real homeRadiusSqr = sqr( m_baseRadius * 1.25f );
@@ -820,6 +823,9 @@ void AIPlayer::doTactics()
 					const Coord3D *dest = maverickIsLongRangeSiege( availUnits[ i ] ) ? &waveSiegePos : &waveMoveTarget;
 					if( split && (i - reserveCount) % 2 == 1 )
 						dest = &secondTarget;
+					// GLA: the long way through the tunnel network, where a forward tunnel stands.
+					if( TheGameLogic->followsAIRules( AI_RULES_TUNNEL_WAVES ) && sendThroughTunnel( availUnits[ i ], *dest ) )
+						continue;
 					availUnits[ i ]->getAI()->aiAttackMoveToPosition( dest, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );
 				}
 				// GeneralsX @tweak ClaudeCode 20/12/2026 Janis: anti-air vehicles idle at home cover the wave against

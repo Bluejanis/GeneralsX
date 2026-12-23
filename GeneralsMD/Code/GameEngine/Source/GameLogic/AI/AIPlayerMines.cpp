@@ -152,6 +152,13 @@ void AIPlayer::learnMinedBuilding(const Object *mine)
 	ring.radius = max(ring.radius, building ? radius : sqrtf(wingDist(ring.center, *mine->getPosition())) + 60.0f);
 	ring.seen = now;
 	ring.gone = 0;
+	// Blasts counted over two minutes: a field that keeps killing is worth a builder's trip.
+	if (!ring.firstBlast || now - ring.firstBlast > 120u * LOGICFRAMES_PER_SECOND)
+	{
+		ring.firstBlast = now;
+		ring.blasts = 0;
+	}
+	++ring.blasts;
 	if (ring.owner >= 0 && ring.owner < 32)
 		m_mineLayers |= 1u << ring.owner;
 	for (Int i = 0; building && i < 16; ++i)
@@ -548,4 +555,152 @@ void AIPlayer::buyMinesForExposedBuildings(UnsignedInt now)
 		if (TheGlobalData->m_aiTrace)
 			printf("GX_MINE_BUY %u %d %d %s %d %u\n", now, me, int(best->getID()), best->getTemplate()->getName().str(), bestScore, cash);
 	}
+}
+
+void AIPlayer::endMineClearing()
+{
+	if (Object *u = TheGameLogic->findObjectByID(m_mineClearer))
+		u->clearWeaponSetFlag(WEAPONSET_MINE_CLEARING_DETAIL);
+	m_mineClearer = INVALID_ID;
+	m_mineClearExit = INVALID_ID;
+	m_mineClearBuilding = INVALID_ID;
+	m_mineClearing = FALSE;
+	m_mineClearUntil = 0;
+}
+
+// GeneralsX @feature ClaudeCode 23/12/2026 Janis: players clear mines rarely: where a field keeps killing their units
+// and their army holds the ground round it. One builder at a time scoops the side of the ring facing it; a GLA worker
+// may come out of the own tunnel nearest the mines.
+void AIPlayer::clearMines(UnsignedInt now)
+{
+	// Called every half second by the tactics, on a timer of its own: no frame arithmetic.
+	if (!TheGameLogic->followsAIRules(AI_RULES_MINE_CLEARING))
+		return;
+	const UnsignedInt second = LOGICFRAMES_PER_SECOND;
+	const Int me = m_player->getPlayerIndex();
+
+	if (m_mineClearer != INVALID_ID)
+	{
+		Object *u = TheGameLogic->findObjectByID(m_mineClearer);
+		const Object *building = TheGameLogic->findObjectByID(m_mineClearBuilding);
+		if (!u || u->isEffectivelyDead() || !u->getAI() || now >= m_mineClearUntil || !building || building->isEffectivelyDead())
+		{
+			if (TheGlobalData->m_aiTrace)
+				printf("GX_MINE_CLEAR_END %u %d %d %s\n", now, me, int(m_mineClearer),
+				       !u || u->isEffectivelyDead() ? "lost" : now >= m_mineClearUntil ? "timeout" : "gone");
+			endMineClearing();
+			return;
+		}
+		AIUpdateInterface *ai = u->getAI();
+		if (u->isContained())
+		{
+			// In the tunnel network: out at the tunnel by the mines.
+			Object *exit = TheGameLogic->findObjectByID(m_mineClearExit);
+			if (exit && !exit->isEffectivelyDead() && u->getContainedBy() && u->getContainedBy()->getContain() &&
+			    u->getContainedBy()->getContain()->isTunnelContain())
+				ai->aiExit(exit, CMD_FROM_AI);
+			return;
+		}
+		if (ai->getEnterTarget())
+			return;
+		if (!m_mineClearing)
+		{
+			u->setWeaponSetFlag(WEAPONSET_MINE_CLEARING_DETAIL);
+			u->setWeaponLock(PRIMARY_WEAPON, LOCKED_TEMPORARILY);
+			ai->aiAttackPosition(&m_mineClearAt, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+			m_mineClearing = TRUE;
+			m_mineClearUntil = max(m_mineClearUntil, now + 45u * second);
+			if (TheGlobalData->m_aiTrace)
+				printf("GX_MINE_CLEAR_GO %u %d %d %.0f %.0f %.0f\n", now, me, int(u->getID()), m_mineClearAt.x, m_mineClearAt.y,
+				       sqrtf(wingDist(*u->getPosition(), m_mineClearAt)));
+		}
+		else if (ai->isIdle())
+		{
+			for (MinedRing &r : m_minedRings)
+				if (r.seen && r.building == m_mineClearBuilding)
+					r.clearedAt = now;
+			if (TheGlobalData->m_aiTrace)
+				printf("GX_MINE_CLEAR_END %u %d %d done\n", now, me, int(u->getID()));
+			endMineClearing();
+		}
+		return;
+	}
+	if (now < m_mineClearCheck)
+		return;
+	m_mineClearCheck = now + 2u * second;
+
+	// A field that went off twice in two minutes, round a building still standing, where no enemy fights and the
+	// army is near.
+	const MinedRing *pick = nullptr;
+	for (const MinedRing &r : m_minedRings)
+	{
+		if (!r.seen || r.building == INVALID_ID || r.blasts < 2 || now - r.firstBlast > 120u * second ||
+		    (r.clearedAt && now - r.clearedAt < 90u * second))
+			continue;
+		const Object *b = TheGameLogic->findObjectByID(r.building);
+		if (!b || b->isEffectivelyDead() || b->isKindOf(KINDOF_CAN_ATTACK))
+			continue;
+		if (armedValueNear(r.center, r.radius + 300.0f, FALSE) > 300 || armedValueNear(r.center, r.radius + 500.0f, TRUE) < 1200)
+			continue;
+		if (!pick || r.blasts > pick->blasts)
+			pick = &r;
+	}
+	if (!pick || m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_DOZER), KINDOFMASK_NONE) < 2)
+		return;
+
+	// The builder: a free one in reach on foot, or a GLA worker near an own tunnel when one stands by the mines.
+	Object *exitTunnel = nullptr;
+	Real exitDist = sqr(500.0f);
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+		if (o->getControllingPlayer() == m_player && !o->isEffectivelyDead() && o->getContain() && o->getContain()->isTunnelContain() &&
+		    !o->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) && !isSneakAttackTunnel(o) &&
+		    wingDist(*o->getPosition(), pick->center) < exitDist && wingDist(*o->getPosition(), pick->center) > sqr(pick->radius + 30.0f))
+		{
+			exitTunnel = o;
+			exitDist = wingDist(*o->getPosition(), pick->center);
+		}
+	Object *walker = nullptr, *tunneller = nullptr, *entry = nullptr;
+	Real walkDist = sqr(1600.0f), tunnelDist = sqr(350.0f);
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (o->getControllingPlayer() != m_player || !o->isKindOf(KINDOF_DOZER) || o->isEffectivelyDead() || o->isContained() ||
+		    !o->getAI() || !o->getAI()->getDozerAIInterface() ||
+		    o->getAI()->getDozerAIInterface()->getCurrentTask() != DOZER_TASK_INVALID)
+			continue;
+		const Real d = wingDist(*o->getPosition(), pick->center);
+		if (d < walkDist && canWalk(o, pick->center))
+		{
+			walker = o;
+			walkDist = d;
+		}
+		if (!exitTunnel || d < sqr(900.0f))
+			continue;
+		for (Object *t = TheGameLogic->getFirstObject(); t; t = t->getNextObject())
+			if (t != exitTunnel && t->getControllingPlayer() == m_player && !t->isEffectivelyDead() && t->getContain() &&
+			    t->getContain()->isTunnelContain() && !t->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) &&
+			    wingDist(*t->getPosition(), *o->getPosition()) < tunnelDist)
+			{
+				tunneller = o;
+				entry = t;
+				tunnelDist = wingDist(*t->getPosition(), *o->getPosition());
+			}
+	}
+	// Through the tunnel when walking is far, or no one can walk there.
+	const Bool viaTunnel = tunneller && (!walker || walkDist > sqr(900.0f));
+	Object *u = viaTunnel ? tunneller : walker;
+	if (!u)
+		return;
+	const Coord3D &from = viaTunnel ? *exitTunnel->getPosition() : *u->getPosition();
+	Ring ring = {pick->center, pick->radius, pick->building, FALSE};
+	m_mineClearAt = besideRing(ring, from, -RING_MARGIN * 0.5f);
+	m_mineClearer = u->getID();
+	m_mineClearBuilding = pick->building;
+	m_mineClearExit = viaTunnel ? exitTunnel->getID() : INVALID_ID;
+	m_mineClearing = FALSE;
+	m_mineClearUntil = now + 90u * second;
+	if (viaTunnel)
+		u->getAI()->aiEnter(entry, CMD_FROM_AI);
+	if (TheGlobalData->m_aiTrace)
+		printf("GX_MINE_CLEAR %u %d %d %s %d %s %d %.0f\n", now, me, int(u->getID()), u->getTemplate()->getName().str(),
+		       int(pick->building), viaTunnel ? "tunnel" : "walk", pick->blasts, sqrtf(viaTunnel ? tunnelDist : walkDist));
 }

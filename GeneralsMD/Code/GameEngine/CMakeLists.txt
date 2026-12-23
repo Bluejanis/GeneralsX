@@ -862,6 +862,8 @@ set(GAMEENGINE_SRC
     Source/GameLogic/AI/AIPlayerNuclearTanks.cpp
     Source/GameLogic/AI/AIPlayerMines.cpp
     Source/GameLogic/AI/AIPlayerSupplyAmbush.cpp
+    Source/GameLogic/AI/AIPlayerHiddenTunnel.cpp
+    Source/GameLogic/AI/AIPlayerTunnelWaves.cpp
     Source/GameLogic/AI/AIPlayerFocusedScenario.cpp
     Source/GameLogic/AI/AIPlayerBattlePlans.cpp
     Source/GameLogic/AI/AIPlayerForeignTech.cpp

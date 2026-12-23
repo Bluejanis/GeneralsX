@@ -3772,6 +3772,7 @@ void AIPlayer::update()
 	if (TheGameLogic->followsAIRules(AI_RULES_MASS_STRIKES) && m_baseCenterSet &&
 	    TheGameLogic->getFrame() % LOGICFRAMES_PER_SECOND == 0)
 	{
+		digHiddenTunnel(TheGameLogic->getFrame());
 		prepareSneakAttack();
 		if (isMaverickAI())
 			reinforceThroughTunnels();

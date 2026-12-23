@@ -485,7 +485,8 @@ public:
 protected:
 	Bool isBlastTank(ObjectID id) const;
 	// Mined buildings learnt from blasts, and units kept out of their rings (not saved: the next blast teaches it again).
-	struct MinedRing { ObjectID building = INVALID_ID; Int owner = -1; Coord3D center{}; Real radius = 0; UnsignedInt seen = 0, gone = 0; };
+	struct MinedRing { ObjectID building = INVALID_ID; Int owner = -1; Coord3D center{}; Real radius = 0; UnsignedInt seen = 0, gone = 0;
+		UnsignedInt firstBlast = 0; Int blasts = 0; UnsignedInt clearedAt = 0; };
 	MinedRing m_minedRings[16]{};
 	ObjectID m_rushChinook = INVALID_ID;	///< the Air Force rush's Combat Chinook (not saved, like the Helix's orders)
 	Int m_airRaidOpening = 0;	///< 1 a Helix raid, 2 a Combat Chinook raid opens this Rush AI's game
@@ -495,8 +496,9 @@ public:
 	Bool isAmbushTank(ObjectID id) const;
 	Bool supplyAmbushWanted();
 protected:
-	ObjectID m_ambushTank[2] = {};	///< Gattlings waiting at an enemy supply pile (not saved: picked again after a load)
-	UnsignedInt m_ambushOrderedAt[2] = {};
+	ObjectID m_ambushTank[3] = {};	///< Gattlings waiting at enemy supply piles (not saved: picked again after a load)
+	UnsignedInt m_ambushOrderedAt[3] = {};
+	Int m_ambushWanted = 2;	///< Gattlings the ambush asks for: one per known USA supply pile, at least two
 	void ambushSupplies(UnsignedInt now);
 public:
 protected:
@@ -511,6 +513,35 @@ protected:
 	void learnMinedBuilding(const Object *mine);
 	void keepOutOfMines(UnsignedInt now);
 	void buyMinesForExposedBuildings(UnsignedInt now);
+	// The one builder sent to clear a minefield (not saved).
+	ObjectID m_mineClearer = INVALID_ID;
+	ObjectID m_mineClearExit = INVALID_ID;	///< the tunnel a GLA worker comes out of
+	ObjectID m_mineClearBuilding = INVALID_ID;
+	Coord3D m_mineClearAt{};
+	UnsignedInt m_mineClearUntil = 0, m_mineClearCheck = 0;
+	Bool m_mineClearing = FALSE;
+	void clearMines(UnsignedInt now);
+	void endMineClearing();
+	// The GLA rush's hidden tunnel (not saved: a loaded game starts the search again).
+	ObjectID m_hiddenWorker = INVALID_ID;
+	ObjectID m_hiddenTunnel = INVALID_ID;
+	Coord3D m_hiddenSpot{};
+	UnsignedInt m_hiddenGiveUp = 0, m_hiddenNext = 0;
+	Int m_hiddenTries = 0;
+	Bool m_hiddenUsed = FALSE;
+	void digHiddenTunnel(UnsignedInt now);
+	// Attack waves through a forward tunnel (not saved: riders left in the network are picked up by the tunnel relief).
+	struct TunnelRide { ObjectID unit = INVALID_ID, exit = INVALID_ID, entry = INVALID_ID; Coord3D dest{}; UnsignedInt until = 0; };
+	TunnelRide m_tunnelRide[24]{};
+	ObjectID m_forwardTunnel = INVALID_ID, m_forwardWorker = INVALID_ID;
+	Coord3D m_forwardSpot{};
+	UnsignedInt m_forwardGiveUp = 0, m_forwardNext = 0, m_forwardCheck = 0;
+	Bool wantsTunnelWaves() const;
+	void digForwardTunnel(UnsignedInt now);
+	Bool sendThroughTunnel(Object *unit, const Coord3D &dest);
+	void driveTunnelRides(UnsignedInt now);
+	Bool hiddenTunnelDigging() const;
+	Bool isHiddenTunnel(const Object *o) const;
 public:
 	static void mineWentOff(const Object *mine, const Object *trigger);
 protected:
