@@ -238,9 +238,29 @@ enum AIRules
 	// worker puts down are refused now; the starting base and script-built buildings go up as for everyone.
 	AI_RULES_NO_CHEATS_START_BASE,
 	// GeneralsX @feature ClaudeCode 23/12/2026 Janis: the Nuke general's tanks blow up when they die (until Isotope
-	// Stability), which kills supply trucks and GLA workers next to them. A Rush AI playing Nuke rushes with
-	// Battlemasters, and a nuclear tank about to die drives into the enemy group or supply truck nearest it rather
-	// than retreating, where no own or allied units would share the blast.
+	// Stability), which kills supply trucks and GLA workers next to them. Its tanks fight the dearest enemy group near
+	// them (a Rush AI's from the start, a Maverick's once losing) apart from each other, and one about to die drives
+	// into that group. A Rush AI playing Nuke rushes with Battlemasters only: no barracks, a second Supply Center and
+	// War Factory, and waves split over two enemy supply spots.
 	AI_RULES_NUCLEAR_TANK_BLAST,
-	AI_RULES_CURRENT = AI_RULES_NUCLEAR_TANK_BLAST
+	// GeneralsX @feature ClaudeCode 23/12/2026 Janis: China mines single buildings, and the mines stay hidden until one
+	// goes off. A mine going off under an AI's units or its allies', or under their fire, tells it which building is
+	// mined, as the blast tells a player. Its infantry and light vehicles keep out of that ring and fight from outside
+	// it, and other buildings of a player who mines are kept clear of too, until a unit with a splash weapon has fired
+	// at the near side of the ring. China AIs buy mines for their exposed buildings.
+	AI_RULES_MINE_MEMORY,
+	// GeneralsX @feature ClaudeCode 23/12/2026 Janis: the AI kept only GLA's empty Technicals out of the known defences
+	// when they had no company. Any side's light vehicle on its own now does so: a Humvee, Combat Bike, buggy or Quad
+	// Cannon.
+	AI_RULES_LONE_UNIT_SAFETY,
+	// GeneralsX @feature ClaudeCode 23/12/2026 Janis: air raids on the economy in the opening. The Infantry general's Helix
+	// (eight seats, all firing from its bunker) takes Minigunners along with its Tank Hunters, for workers and rebels. A
+	// Rush AI playing the Air Force general trains a second Chinook, whose riders fire out of it, and sends it with
+	// Missile Defenders after supply trucks and workers, away from anti-air. Neither against China.
+	AI_RULES_GUNSHIP_RUSH,
+	// GeneralsX @feature ClaudeCode 23/12/2026 Janis: USA's supply Chinooks land at the supply pile, which lies away from
+	// the base. A China Rush AI against USA keeps two Gattling tanks behind the pile its nearest Supply Center draws
+	// from and shoots the Chinooks as they land; the Nuke tank rush trains them besides its Battlemasters.
+	AI_RULES_SUPPLY_AMBUSH,
+	AI_RULES_CURRENT = AI_RULES_SUPPLY_AMBUSH
 };

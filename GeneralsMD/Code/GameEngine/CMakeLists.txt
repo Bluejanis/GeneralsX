@@ -860,6 +860,8 @@ set(GAMEENGINE_SRC
     Source/GameLogic/AI/AIPlayerIdleArmy.cpp
     Source/GameLogic/AI/AIPlayerArmyIntel.cpp
     Source/GameLogic/AI/AIPlayerNuclearTanks.cpp
+    Source/GameLogic/AI/AIPlayerMines.cpp
+    Source/GameLogic/AI/AIPlayerSupplyAmbush.cpp
     Source/GameLogic/AI/AIPlayerFocusedScenario.cpp
     Source/GameLogic/AI/AIPlayerBattlePlans.cpp
     Source/GameLogic/AI/AIPlayerForeignTech.cpp
@@ -1189,6 +1191,7 @@ if(SAGE_USE_NGMP)
         Source/GameNetwork/GeneralsOnline/OnlineServices_StatsInterface.cpp
         Source/GameNetwork/GeneralsOnline/OnlineServices_SocialInterface.cpp
         Source/GameNetwork/GeneralsOnline/NGMPGame.cpp
+        Source/GameNetwork/GeneralsOnline/QAOnlineDriver.cpp
         Source/GameNetwork/GeneralsOnline/NGMP_Helpers.cpp
         Source/GameNetwork/GeneralsOnline/NetworkMesh.cpp
         Source/GameNetwork/GeneralsOnline/NextGenTransport.cpp

@@ -176,6 +176,8 @@ void maverickBuildCombatAllies( const Player *player, std::vector<MaverickCombat
 Bool rushKiteTransport(Object *unit, const Player *player, const AIInfluenceMap &influence);
 void rushUseHelix(Object *helix, Player *player, const Coord3D &home, const Coord3D *rally);
 void rushUseRaptor(Object *raptor, const Player *player);
+void rushUseCombatChinook(Object *chinook, Player *player, const Coord3D &home, const Coord3D *rally);
+Int rushHelixGunners();
 Bool wingOilBlocked(Player *player, Object *oil);
 Bool wingRouteUnsafe(const Coord3D &from, const Coord3D &to, const Coord3D &gun, Bool routes);
 Bool wingLegSeen(Int playerIndex, const Coord3D &from, const Coord3D &to);

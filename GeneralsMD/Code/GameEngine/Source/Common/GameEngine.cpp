@@ -1047,6 +1047,8 @@ void GameEngine::update()
 			if (!TheGlobalData->m_headless)
 			{
 				NGMP_OnlineServicesManager::getInstance().update();
+				void GXQAOnlineUpdate();
+				GXQAOnlineUpdate();
 			}
 #endif
 		}

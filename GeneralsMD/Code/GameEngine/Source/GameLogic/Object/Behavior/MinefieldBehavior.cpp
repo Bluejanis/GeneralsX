@@ -44,6 +44,8 @@
 #include "GameLogic/Module/MinefieldBehavior.h"
 #include "GameLogic/Module/AutoHealBehavior.h"
 #include "GameLogic/Weapon.h"
+#include "Common/Team.h"
+#include "GameLogic/AIPlayer.h"
 
 
 // detonation never puts our health below this, since we probably auto-regen
@@ -440,6 +442,7 @@ void MinefieldBehavior::onCollide( Object *other, const Coord3D *loc, const Coor
 
 	Coord3D detPt = *other->getPosition();
 	obj->getGeometryInfo().clipPointToFootprint(*obj->getPosition(), detPt);
+	AIPlayer::mineWentOff(obj, other);
 	detonateOnce(detPt);
 }
 
@@ -479,6 +482,8 @@ void MinefieldBehavior::onDamage( DamageInfo *damageInfo )
 			}
 			else
 			{
+				// Fire that sets a mine off shows it to the shooter, as a blast under a unit does.
+				AIPlayer::mineWentOff(getObject(), TheGameLogic->findObjectByID(damageInfo->in.m_sourceID));
 				detonateOnce(*getObject()->getPosition());
 			}
 		}

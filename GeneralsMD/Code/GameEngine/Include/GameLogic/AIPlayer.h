@@ -480,7 +480,40 @@ protected:
 	ObjectID m_blastTank[8] = {};
 	UnsignedInt m_blastUntil[8] = {};
 	void driveNuclearTanks(UnsignedInt now);
+public:
+	Bool nuclearTankRush();
+protected:
 	Bool isBlastTank(ObjectID id) const;
+	// Mined buildings learnt from blasts, and units kept out of their rings (not saved: the next blast teaches it again).
+	struct MinedRing { ObjectID building = INVALID_ID; Int owner = -1; Coord3D center{}; Real radius = 0; UnsignedInt seen = 0, gone = 0; };
+	MinedRing m_minedRings[16]{};
+	ObjectID m_rushChinook = INVALID_ID;	///< the Air Force rush's Combat Chinook (not saved, like the Helix's orders)
+	Int m_airRaidOpening = 0;	///< 1 a Helix raid, 2 a Combat Chinook raid opens this Rush AI's game
+public:
+	Bool airRaidHoldsBuilding(const ThingTemplate *plan) const;
+	Bool airRaidRider(const Object *unit) const;
+	Bool isAmbushTank(ObjectID id) const;
+	Bool supplyAmbushWanted();
+protected:
+	ObjectID m_ambushTank[2] = {};	///< Gattlings waiting at an enemy supply pile (not saved: picked again after a load)
+	UnsignedInt m_ambushOrderedAt[2] = {};
+	void ambushSupplies(UnsignedInt now);
+public:
+protected:
+	UnsignedInt m_mineLayers = 0;	///< a bit per player seen to mine
+	ObjectID m_mineFree[16] = {};	///< suspect buildings fired at without a blast
+	Int m_mineFreeNext = 0;
+	ObjectID m_mineProbeBuilding = INVALID_ID;
+	UnsignedInt m_mineProbeUntil = 0;
+	struct MineDodge { ObjectID unit = INVALID_ID; UnsignedInt until = 0; Coord3D way{}, resume{}; Bool resumeSet = FALSE, resumeAttack = FALSE; };
+	MineDodge m_mineDodge[32]{};
+	UnsignedInt m_mineBuyCheck = 0, m_mineBoughtAt = 0;
+	void learnMinedBuilding(const Object *mine);
+	void keepOutOfMines(UnsignedInt now);
+	void buyMinesForExposedBuildings(UnsignedInt now);
+public:
+	static void mineWentOff(const Object *mine, const Object *trigger);
+protected:
 	FootVisit m_earlyFootRevealed[4]{};
 	// Where raid cars were shot at, kept clear of for a while.
 	FootVisit m_raidHitSpots[6]{};

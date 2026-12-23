@@ -1163,8 +1163,9 @@ Bool AIPlayer::reservedTechnicalSafety(ObjectID id) const
 void AIPlayer::doTechnicalSafety()
 {
 	const UnsignedInt now=TheGameLogic->getFrame(),second=LOGICFRAMES_PER_SECOND;
+	const Bool anyLight=TheGameLogic->followsAIRules(AI_RULES_LONE_UNIT_SAFETY);
 	if (!TheGameLogic->followsAIRules(AI_RULES_FIELD_RAID_SAFETY) || !m_baseCenterSet ||
-	    !m_player->getSide().startsWith("GLA") || now<180u*second ||
+	    (!anyLight && !m_player->getSide().startsWith("GLA")) || now<180u*second ||
 	    (now+11*m_player->getPlayerIndex())%second!=0) return;
 	const Int me=m_player->getPlayerIndex();
 	std::vector<RouteCircle> circles;
@@ -1179,9 +1180,14 @@ void AIPlayer::doTechnicalSafety()
 	for (Object *u=TheGameLogic->getFirstObject();u;u=u->getNextObject())
 	{
 		if (u->getControllingPlayer()!=m_player || u->isEffectivelyDead() || !u->getAI() || u->isContained() ||
-		    !u->isKindOf(KINDOF_VEHICLE) || !strstr(u->getTemplate()->getName().str(),"VehicleTechnical") ||
-		    !u->getContain() || u->getContain()->getContainCount()!=0 || reservedDemoRaidUnit(u->getID()) ||
+		    !u->isKindOf(KINDOF_VEHICLE) || reservedDemoRaidUnit(u->getID()) ||
 		    u->getID()==m_scoutID[0] || u->getID()==m_scoutID[1]) continue;
+		if (!anyLight && (!strstr(u->getTemplate()->getName().str(),"VehicleTechnical") ||
+		    !u->getContain() || u->getContain()->getContainCount()!=0)) continue;
+		// A light vehicle of any side, an empty one when it carries others (the Combat Bike's rider is the bike's own).
+		if (anyLight && (!u->isKindOf(KINDOF_CAN_ATTACK) || u->isKindOf(KINDOF_AIRCRAFT) || u->isKindOf(KINDOF_HARVESTER) ||
+		    u->isKindOf(KINDOF_DOZER) || u->getBodyModule()->getMaxHealth()>=400.0f || isBlastTank(u->getID()) || movesUnseen(u) ||
+		    (u->getContain() && u->getContain()->getContainCount()!=0 && !strstr(u->getTemplate()->getName().str(),"CombatBike")))) continue;
 		const Coord3D from=*u->getPosition();
 		AIUpdateInterface *ai=u->getAI();
 		const Coord3D *goal=ai->getGoalPosition();

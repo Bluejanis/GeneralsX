@@ -279,7 +279,8 @@ void AISkirmishPlayer::processBaseBuilding()
 			if (bldg) {
 				continue; // already built.
 			}
-			if ((isWingPocket() && ((curPlan->isKindOf(KINDOF_FS_WARFACTORY) && !pocketHasSurplus()) || (TheGameLogic->usesWingRoutes() && curPlan->isKindOf(KINDOF_FS_BARRACKS)))) || deferBaseDefense(curPlan) || (limitRushFactories && curPlan->isKindOf(KINDOF_FS_WARFACTORY)))
+			if ((isWingPocket() && ((curPlan->isKindOf(KINDOF_FS_WARFACTORY) && !pocketHasSurplus()) || (TheGameLogic->usesWingRoutes() && curPlan->isKindOf(KINDOF_FS_BARRACKS)))) || deferBaseDefense(curPlan) || (limitRushFactories && curPlan->isKindOf(KINDOF_FS_WARFACTORY)) || (curPlan->isKindOf(KINDOF_FS_BARRACKS) && nuclearTankRush()) ||
+			    airRaidHoldsBuilding(curPlan))
 				continue;
 			if (curPlan->isKindOf(KINDOF_FS_BASE_DEFENSE) && !m_player->getSide().startsWith("GLA") &&
 			    !wingDefenseSite(*info->getLocation()))
@@ -287,8 +288,11 @@ void AISkirmishPlayer::processBaseBuilding()
 			// Make sure it is safe to build here.
 			if (!isLocationSafe(info->getLocation(), curPlan)) {
 				// A lost Command Center whose old site is held by the enemy goes behind the base instead of waiting.
-				if (!TheGameLogic->followsAIRules(AI_RULES_HQ_BEHIND_BASE) || !isMaverickAI() || !curPlan->isKindOf(KINDOF_COMMANDCENTER) ||
-				    m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_COMMANDCENTER), KINDOFMASK_NONE) != 0)
+				// GeneralsX @bugfix ClaudeCode 23/12/2026 Janis: a Rush AI's opening building planned where enemies came
+				// waited there for good, and nothing else of its kind was planned: an Air Force rush had no War Factory.
+				const Bool rushOpening = TheGameLogic->followsAIRules(AI_RULES_GUNSHIP_RUSH) && isRushAI() && info->isPriorityBuild();
+				if (!rushOpening && (!TheGameLogic->followsAIRules(AI_RULES_HQ_BEHIND_BASE) || !isMaverickAI() || !curPlan->isKindOf(KINDOF_COMMANDCENTER) ||
+				    m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_COMMANDCENTER), KINDOFMASK_NONE) != 0))
 					continue;
 				shelterSuperweapon(curPlan, info);
 				if (!isLocationSafe(info->getLocation(), curPlan))
@@ -465,6 +469,16 @@ Bool AISkirmishPlayer::startTraining( WorkOrder *order, Bool busyOK, AsciiString
 	{
 		order->m_numRequired = order->m_numCompleted;
 		queueRushUnit("TankGattling");
+		return FALSE;
+	}
+	// GeneralsX @feature ClaudeCode 23/12/2026 Janis: the Nuke tank rush trains Battlemasters only.
+	if (order->m_thing && !order->m_thing->isKindOf(KINDOF_DOZER) && !order->m_thing->isKindOf(KINDOF_HARVESTER) &&
+	    !strstr(order->m_thing->getName().str(), "TankBattleMaster") && nuclearTankRush() &&
+	    !(strstr(order->m_thing->getName().str(), "TankGattling") && supplyAmbushWanted()))
+	{
+		order->m_numRequired = order->m_numCompleted;
+		if (order->m_thing->isKindOf(KINDOF_CAN_ATTACK))
+			queueRushUnit("TankBattleMaster");
 		return FALSE;
 	}
 	if (hasRadarVanOrOrder(order->m_thing))

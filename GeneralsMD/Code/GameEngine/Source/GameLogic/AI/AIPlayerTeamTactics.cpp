@@ -184,6 +184,12 @@ void AIPlayer::commandTeams(const TacticsScan &scan)
 							m_maverickLastEnemyFrame ? &m_maverickLastEnemyPos : nullptr);
 					else if (strstr(name.str(), "JetRaptor"))
 						rushUseRaptor(unit, m_player);
+					else if (unit->getID() == m_rushChinook && TheGameLogic->followsAIRules(AI_RULES_GUNSHIP_RUSH))
+					{
+						rushUseCombatChinook(unit, m_player, m_baseCenter,
+							m_maverickLastEnemyFrame ? &m_maverickLastEnemyPos : nullptr);
+						continue;
+					}
 				}
 				if( unit->isKindOf( KINDOF_STRUCTURE ) || unit->isKindOf( KINDOF_DOZER ) || unit->isKindOf( KINDOF_HARVESTER ) || unit->isKindOf( KINDOF_AIRCRAFT ) )
 					continue;
@@ -193,7 +199,7 @@ void AIPlayer::commandTeams(const TacticsScan &scan)
 				if( ai == nullptr )
 					continue;
 
-				if (reservedDemoRaidUnit(unit->getID()) || reservedTechnicalSafety(unit->getID())) continue;
+				if (reservedDemoRaidUnit(unit->getID()) || reservedTechnicalSafety(unit->getID()) || airRaidRider(unit) || isAmbushTank(unit->getID())) continue;
 				const Coord3D *pos = unit->getPosition();
 				if (TheGameLogic->followsAIRules(AI_RULES_SMART_SORTIES))
 				{

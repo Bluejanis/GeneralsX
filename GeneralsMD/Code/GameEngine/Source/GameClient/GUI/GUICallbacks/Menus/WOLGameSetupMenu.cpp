@@ -1721,6 +1721,27 @@ void WOLGameSetupMenuInit( WindowLayout *layout, void *userData )
 #endif
 		return;
 	}
+#if defined(SAGE_USE_NGMP)
+	// GeneralsX @bugfix ClaudeCode 23/12/2026 Janis: after a match the menu comes back here, still in the match's
+	// lobby (GameSpy's staging room above never starts under NGMP). The server keeps that lobby in its match
+	// (State 1 with the old MatchID) and ignores a second START_GAME, while the old accepts still showed: the host
+	// started alone. As with GameSpy, both players leave it for the lobby list and meet in a new lobby.
+	if (TheNGMPGame && TheNGMPGame->isGameInProgress())
+	{
+		fprintf(stderr, "[NGMP] Back from the match: leaving lobby %lld for the lobby list\n",
+		        (long long)NGMP_OnlineServicesManager::getInstance().getCurrentLobbyId());
+		fflush(stderr);
+		if (NGMP_OnlineServices_LobbyInterface *lobbyInterface = NGMP_OnlineServicesManager::GetInterface<NGMP_OnlineServices_LobbyInterface>())
+			lobbyInterface->LeaveCurrentLobby();
+		TheNGMPGame->reset();
+		if (TheGameSpyInfo->getCurrentStagingRoom())
+			TheGameSpyInfo->getCurrentStagingRoom()->reset();
+		TheGameSpyInfo->leaveStagingRoom();
+		TheShell->popImmediate();
+		TheShell->push("Menus/WOLCustomLobby.wnd", TRUE);
+		return;
+	}
+#endif
 	TheGameSpyInfo->setCurrentGroupRoom(0);
 
 	delete TheNAT;
@@ -1754,11 +1775,6 @@ void WOLGameSetupMenuInit( WindowLayout *layout, void *userData )
 	hostSlot->setAccept();
 
 #if defined(SAGE_USE_NGMP)
-	// GeneralsX @bugfix ClaudeCode 23/12/2026 Janis: NGMP comes back from a match into the same lobby (GameSpy's
-	// staging room above never starts), so this is where the last match's state ends.
-	const Bool returnedFromMatch = TheNGMPGame && TheNGMPGame->isGameInProgress();
-	if (returnedFromMatch)
-		TheNGMPGame->onReturnFromMatch();
 	if (TheNGMPGame) {
 		TheNGMPGame->enterGame();
 	}
@@ -1777,14 +1793,6 @@ void WOLGameSetupMenuInit( WindowLayout *layout, void *userData )
 		if (TheNGMPGame) {
 			TheNGMPGame->SyncWithLobby(pLobbyInterface->GetCurrentLobby());
 			TheNGMPGame->UpdateSlotsFromCurrentLobby();
-		}
-		// The server keeps a guest's accept from the last match: a new one is accepted anew.
-		if (returnedFromMatch && !TheNGMPGame->amIHost())
-		{
-			if (GameSlot *localSlot = TheNGMPGame->getSlot(TheNGMPGame->getLocalSlotNum()))
-				localSlot->unAccept();
-			if (std::shared_ptr<WebSocket> pWS = NGMP_OnlineServicesManager::GetWebSocket())
-				pWS->SendData_MarkReady(false);
 		}
 	}
 	NGMP_OnlineServicesManager::getInstance().ensureWebSocketConnected();

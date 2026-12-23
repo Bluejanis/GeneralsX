@@ -132,8 +132,6 @@ public:
 	void setRushSlot(Int slot, Bool rush) { if (slot >= 0 && slot < MAX_SLOTS) m_rushSlots[slot] = rush; }
 	virtual ~NGMPGame();
 	virtual void reset(void);
-	// Back in the same lobby after a match: everyone confirms the next one afresh.
-	void onReturnFromMatch();
 
 	bool HasCommittedOutcome() const { return m_bHasCommittedOutcome; }
 	bool IsCommittingOutcome() const { return m_bCommittingOutcome; }
@@ -169,6 +167,9 @@ public:
 	Int getLobbyNoRushMinutes() const;
 	void restoreRematchSettings();
 	Bool hasLobbyRulesAgreement() const;
+	// For the online test driver's log.
+	uint32_t qaRulesRevision() const { return m_lobbyRulesRevision; }
+	size_t qaAckCount() const { return m_lobbyRulesAcknowledgements.size(); }
 	Bool isReceivingFile() const { return m_lobbyTransfer.isReceivingFile(); }
 
 	void cleanUpSlotPointers(void);

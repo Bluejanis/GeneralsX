@@ -22,6 +22,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "MaverickAI.h"
+#include "Common/Recorder.h"
 
 using namespace MaverickAI;
 
@@ -55,6 +56,8 @@ Bool AIPlayer::rushHasKnownOpponent(const char *faction)
 
 Int AIPlayer::rushWarFactoryLimit()
 {
+	if (nuclearTankRush())
+		return m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_SUPPLY_CENTER), KINDOFMASK_NONE) >= 2 ? 2 : 1;
 	return m_player->getSide().startsWith("China") && rushHasKnownOpponent("China") &&
 		m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_SUPPLY_CENTER), KINDOFMASK_NONE) >= 2 ? 2 : 1;
 }
@@ -69,7 +72,9 @@ void AIPlayer::queueRushStructure(KindOfType kind, Int goal)
 		const ThingTemplate *planned = TheThingFactory->findTemplate(info->getTemplateName());
 		if (planned && planned->isKindOf(kind) && info->isPriorityBuild() &&
 			info->isBuildable() && info->getObjectID() == INVALID_ID)
+		{
 			return;
+		}
 	}
 
 	Object *builder = findDozer(&m_baseCenter);
@@ -88,6 +93,33 @@ void AIPlayer::queueRushStructure(KindOfType kind, Int goal)
 			return;
 		}
 	}
+}
+
+// GeneralsX @feature ClaudeCode 23/12/2026 Janis: an air raid opening builds what the raid needs first: the Helix's
+// Airfield, or the War Factory the Combat Chinook needs, with one Barracks for the riders. The build list's other
+// buildings wait until that is going up; Supply Centers and power do not.
+Bool AIPlayer::airRaidHoldsBuilding(const ThingTemplate *plan) const
+{
+	if (!m_airRaidOpening || !plan || !TheGameLogic->followsAIRules(AI_RULES_GUNSHIP_RUSH) || !isRushAI() ||
+	    TheGameLogic->getFrame() >= 240u * LOGICFRAMES_PER_SECOND || plan->isKindOf(KINDOF_FS_SUPPLY_CENTER) ||
+	    plan->isKindOf(KINDOF_FS_POWER) || plan->isKindOf(KINDOF_COMMANDCENTER))
+		return FALSE;
+	const KindOfType needed = m_airRaidOpening == 1 ? KINDOF_FS_AIRFIELD : KINDOF_FS_WARFACTORY;
+	if (plan->isKindOf(needed) || m_player->countObjects(MAKE_KINDOF_MASK(needed), KINDOFMASK_NONE) > 0)
+		return FALSE;
+	if (plan->isKindOf(KINDOF_FS_BARRACKS))
+		return m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_BARRACKS), KINDOFMASK_NONE) > 0;
+	return TRUE;
+}
+
+// The opening's riders wait at home for their Helix or Chinook instead of going with the first waves.
+Bool AIPlayer::airRaidRider(const Object *unit) const
+{
+	if (!m_airRaidOpening || !unit->isKindOf(KINDOF_INFANTRY) || !TheGameLogic->followsAIRules(AI_RULES_GUNSHIP_RUSH) ||
+	    TheGameLogic->getFrame() >= 240u * LOGICFRAMES_PER_SECOND)
+		return FALSE;
+	const char *name = unit->getTemplate()->getName().str();
+	return m_airRaidOpening == 1 ? strstr(name, "TankHunter") || strstr(name, "MiniGunner") : strstr(name, "MissileDefender") != nullptr;
 }
 
 Bool AIPlayer::queueRushUnit(const char *unitSuffix)
@@ -111,7 +143,10 @@ void AIPlayer::doRushOpening()
 {
 	const UnsignedInt now = TheGameLogic->getFrame();
 	const UnsignedInt second = LOGICFRAMES_PER_SECOND;
-	if (!m_baseCenterSet || now == 0 || now >= 150u*second || now % second != 0)
+	// The air raid of the opening keeps being trained a while after the rest of it: its Airfield can come late.
+	const Bool gunshipRule = TheGameLogic->followsAIRules(AI_RULES_GUNSHIP_RUSH);
+	const Bool late = now >= 150u*second;
+	if (!m_baseCenterSet || now == 0 || now >= (gunshipRule ? 240u : 150u)*second || now % second != 0)
 		return;
 
 	const AsciiString side = m_player->getSide();
@@ -123,7 +158,7 @@ void AIPlayer::doRushOpening()
 
 	const Int builders = m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_DOZER), KINDOFMASK_NONE);
 	const Int supplies = m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_SUPPLY_CENTER), KINDOFMASK_NONE);
-	if (builders < (gla ? 4 : 2))
+	if (builders < (gla ? 4 : 2) && !late)
 		queueDozer();
 
 	if (builders >= (gla ? 4 : 2) && supplies > 0 && now >= (gla ? 24u : 15u)*second && now <= 65u*second)
@@ -146,19 +181,92 @@ void AIPlayer::doRushOpening()
 		}
 	}
 
-	if (supplies == 0 || !m_player->getCanBuildBase())
-		return;
-
 	const Bool chinaMirror = china && rushHasKnownOpponent("China");
 	const Bool opposingAirForce = rushHasKnownOpponent("AmericaAirForceGeneral");
-	const Bool helixOpening = china && !chinaMirror && !opposingAirForce &&
+	const Bool helixOpening = china && !chinaMirror && !opposingAirForce && !nuclearTankRush() &&
 		(rushHasKnownOpponent("America") || rushHasKnownOpponent("GLA"));
 	const Bool airMirror = side == "AmericaAirForceGeneral" && opposingAirForce;
+	const Bool chinookOpening = TheGameLogic->followsAIRules(AI_RULES_GUNSHIP_RUSH) && side == "AmericaAirForceGeneral" &&
+		!opposingAirForce && !rushHasKnownOpponent("China") && (rushHasKnownOpponent("America") || rushHasKnownOpponent("GLA"));
+	const Bool helixGunners = gunshipRule && helixOpening && side == "ChinaInfantryGeneral";
+	if (gunshipRule)
+		m_airRaidOpening = helixOpening ? 1 : chinookOpening ? 2 : 0;
+	if (supplies == 0 || !m_player->getCanBuildBase())
+		return;
+	const Int airfields = m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_AIRFIELD), KINDOFMASK_NONE);
+	auto helixUnits = [&]() {
+		if (m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_AIRCRAFT), KINDOFMASK_NONE) == 0)
+			queueRushUnit("VehicleHelix");
+		queueRushUnit("InfantryTankHunter");
+		if (helixGunners)
+		{
+			Int gunners = 0;
+			for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+				gunners += o->getControllingPlayer() == m_player && !o->isEffectivelyDead() && strstr(o->getTemplate()->getName().str(), "MiniGunner");
+			if (gunners < rushHelixGunners())
+				queueRushUnit("InfantryMiniGunner");
+		}
+	};
+	// The Supply Center trains a plain Chinook and the Combat Chinook, whose riders fire. One Chinook is kept for
+	// supplies; a Combat Chinook besides it raids.
+	auto chinookUnits = [&]() {
+		if (m_rushChinook == INVALID_ID)
+		{
+			Int chinooks = 0;
+			Object *newest = nullptr;
+			for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+				if (o->getControllingPlayer() == m_player && !o->isEffectivelyDead() && o->isKindOf(KINDOF_AIRCRAFT) &&
+				    strstr(o->getTemplate()->getName().str(), "VehicleChinook"))
+				{
+					++chinooks;
+					const ContainModuleInterface *seats = o->getContain();
+					if (seats && seats->isPassengerAllowedToFire() && (!newest || o->getID() > newest->getID()))
+						newest = o;
+				}
+			if (chinooks >= 2 && newest)
+			{
+				m_rushChinook = newest->getID();
+				if (TheGlobalData->m_aiTrace)
+					printf("GX_GUNSHIP %u %d %d %s\n", now, m_player->getPlayerIndex(), int(newest->getID()), newest->getTemplate()->getName().str());
+			}
+			else
+			{
+				const Bool queued = queueRushUnit("AirF_AmericaVehicleChinook");
+				if (TheGlobalData->m_aiTrace && now % (10u * second) == 0)
+					printf("GX_GUNSHIP_ORDER %u %d %d %d\n", now, m_player->getPlayerIndex(), chinooks, int(queued));
+			}
+		}
+	};
+	if (late)
+	{
+		if (helixOpening && airfields > 0)
+			helixUnits();
+		else if (chinookOpening)
+		{
+			chinookUnits();
+			queueRushUnit("InfantryMissileDefender");
+		}
+		return;
+	}
 	if (helixOpening || airMirror)
 		queueRushStructure(KINDOF_FS_AIRFIELD, 1);
-	const Int airfields = m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_AIRFIELD), KINDOFMASK_NONE);
 	if (!airMirror && (!helixOpening || airfields > 0 || now >= 80u*second))
 		queueRushStructure(KINDOF_FS_WARFACTORY, rushWarFactoryLimit());
+	// The Nuke tank rush pays for its second War Factory with a second Supply Center by the first.
+	if (nuclearTankRush() && supplies == 1 && !hasPlannedSupplyCenter() &&
+	    m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_WARFACTORY), KINDOFMASK_NONE) > 0 &&
+	    m_player->getMoney()->countMoney() >= 1500)
+	{
+		for (Object *center = TheGameLogic->getFirstObject(); center; center = center->getNextObject())
+		{
+			if (center->getControllingPlayer() == m_player && center->isKindOf(KINDOF_FS_SUPPLY_CENTER) &&
+			    !center->isEffectivelyDead() && !center->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
+			{
+				buildSpecificBuildingNearPosition(center->getTemplate()->getName(), center->getPosition());
+				break;
+			}
+		}
+	}
 
 	if (usa)
 	{
@@ -166,7 +274,11 @@ void AIPlayer::doRushOpening()
 			queueRushUnit("JetRaptor");
 		else
 		{
-			queueRushUnit("VehicleHumvee");
+			if (chinookOpening)
+				chinookUnits();
+			// The Combat Chinook is paid for before any Humvee.
+			if (!chinookOpening || m_rushChinook != INVALID_ID)
+				queueRushUnit("VehicleHumvee");
 			if (now >= 30u*second)
 				queueRushUnit("InfantryMissileDefender");
 		}
@@ -179,18 +291,24 @@ void AIPlayer::doRushOpening()
 			queueRushUnit("VehicleTechnical");
 	}
 	else if (helixOpening && airfields > 0)
-	{
-		if (m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_AIRCRAFT), KINDOFMASK_NONE) == 0)
-			queueRushUnit("VehicleHelix");
-		queueRushUnit("InfantryTankHunter");
-	}
+		helixUnits();
 	else if (TheGameLogic->usesWingFormation() && opposingAirForce)
 		queueRushUnit("TankGattling");
 	// GeneralsX @feature ClaudeCode 23/12/2026 Janis: the Nuke general rushes with tanks only; dying, they still blow up
 	// supply trucks and workers.
-	else if (TheGameLogic->followsAIRules(AI_RULES_NUCLEAR_TANK_BLAST) && side == "ChinaNukeGeneral" && !opposingAirForce &&
-	         queueRushUnit("TankBattleMaster"))
-		;
+	else if (nuclearTankRush())
+	{
+		queueRushUnit("TankBattleMaster");
+		// Two Gattlings for the Chinooks at the enemy's supply pile, once the first Battlemasters are out.
+		if (now >= 75u*second && supplyAmbushWanted())
+		{
+			Int gattlings = 0;
+			for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+				gattlings += o->getControllingPlayer() == m_player && !o->isEffectivelyDead() && strstr(o->getTemplate()->getName().str(), "TankGattling");
+			if (gattlings < 2)
+				queueRushUnit("TankGattling");
+		}
+	}
 	else if (!queueRushUnit("VehicleListeningOutpost"))
 	{
 		queueRushUnit(TheGameLogic->followsAIRules(AI_RULES_SMART_SORTIES) ? "TankGattling" : "VehicleGattlingTank");
@@ -369,7 +487,23 @@ void MaverickAI::rushUseHelix(Object *helix, Player *player, const Coord3D &home
 		return;
 
 	const Coord3D &pos = *helix->getPosition();
-	if (contain->getContainCount() >= 3)
+	// The Infantry general's Helix waits for its Minigunners as well as three Tank Hunters.
+	const Bool withGunners = TheGameLogic->followsAIRules(AI_RULES_GUNSHIP_RUSH) && player->getSide() == "ChinaInfantryGeneral";
+	const Int gunnersWanted = withGunners ? rushHelixGunners() : 0;
+	Int huntersIn = 0, gunnersIn = 0;
+	if (const ContainedItemsList *riders = contain->getContainedItemsList())
+		for (Object *rider : *riders)
+		{
+			huntersIn += rider && strstr(rider->getTemplate()->getName().str(), "TankHunter") != nullptr;
+			gunnersIn += rider && strstr(rider->getTemplate()->getName().str(), "MiniGunner") != nullptr;
+		}
+	// Minigunners are waited for only while one is near and on its way.
+	Bool gunnerComing = FALSE;
+	for (Object *o = TheGameLogic->getFirstObject(); withGunners && gunnersIn < gunnersWanted && o && !gunnerComing; o = o->getNextObject())
+		gunnerComing = o->getControllingPlayer() == player && !o->isEffectivelyDead() && !o->isContained() &&
+		    strstr(o->getTemplate()->getName().str(), "MiniGunner") &&
+		    sqr(o->getPosition()->x - pos.x) + sqr(o->getPosition()->y - pos.y) <= sqr(650.0f);
+	if (withGunners ? (huntersIn >= 3 && (gunnersIn >= gunnersWanted || !gunnerComing)) : contain->getContainCount() >= 3)
 	{
 		Object *target = nullptr;
 		Real best = 0.0f;
@@ -386,7 +520,12 @@ void MaverickAI::rushUseHelix(Object *helix, Player *player, const Coord3D &home
 				const Coord3D *goal = ai->getGoalPosition();
 				if (!ai->isMoving() || ai->isAttacking() || !goal ||
 					sqr(goal->x - home.x) + sqr(goal->y - home.y) > sqr(15.0f))
+				{
 					ai->aiMoveToPosition(&home, CMD_FROM_AI);
+					if (TheGlobalData->m_aiTrace && TheGameLogic->followsAIRules(AI_RULES_GUNSHIP_RUSH))
+						printf("GX_HELIX_HOME %u %d %d %d %s\n", TheGameLogic->getFrame(), player->getPlayerIndex(), int(helix->getID()),
+						       int(contain->getContainCount()), enemy->getTemplate()->getName().str());
+				}
 				return;
 			}
 			if ((enemy->isKindOf(KINDOF_HARVESTER) || enemy->isKindOf(KINDOF_CASH_GENERATOR)) &&
@@ -397,16 +536,27 @@ void MaverickAI::rushUseHelix(Object *helix, Player *player, const Coord3D &home
 			}
 		}
 		if (target && ai->isIdle())
+		{
 			ai->aiAttackObject(target, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+			if (TheGlobalData->m_aiTrace && TheGameLogic->followsAIRules(AI_RULES_GUNSHIP_RUSH))
+				printf("GX_HELIX_HUNT %u %d %d %d %d %s\n", TheGameLogic->getFrame(), player->getPlayerIndex(), int(helix->getID()),
+				       huntersIn, gunnersIn, target->getTemplate()->getName().str());
+		}
 		else if (ai->isIdle() && rally && sqr(pos.x - rally->x) + sqr(pos.y - rally->y) > sqr(180.0f))
 			ai->aiMoveToPosition(rally, CMD_FROM_AI);
 		return;
 	}
 	UnsignedInt spare = contain->getContainMax() - contain->getContainCount();
+	Int gunnersBoarding = gunnersIn;
+	// Seats kept for the Minigunners still to come.
+	const UnsignedInt keep = UnsignedInt(max(0, gunnersWanted - gunnersIn));
+	UnsignedInt hunterSeats = spare > keep ? spare - keep : 0;
 	for (Object *ally = TheGameLogic->getFirstObject(); ally && spare > 0; ally = ally->getNextObject())
 	{
+		const Bool gunnerKind = withGunners && strstr(ally->getTemplate()->getName().str(), "MiniGunner") != nullptr;
 		if (ally->getControllingPlayer() != player || ally->isEffectivelyDead() || ally->isContained() ||
-			!ally->isKindOf(KINDOF_INFANTRY) || !strstr(ally->getTemplate()->getName().str(), "TankHunter") ||
+			!ally->isKindOf(KINDOF_INFANTRY) || !(gunnerKind || strstr(ally->getTemplate()->getName().str(), "TankHunter")) ||
+			(gunnerKind && gunnersBoarding >= gunnersWanted) || (withGunners && !gunnerKind && hunterSeats == 0) ||
 			!contain->isValidContainerFor(ally, TRUE))
 			continue;
 		AIUpdateInterface *gunner = ally->getAI();
@@ -418,6 +568,96 @@ void MaverickAI::rushUseHelix(Object *helix, Player *player, const Coord3D &home
 		{
 			if (gunner->getGoalObject() != helix)
 				gunner->aiEnter(helix, CMD_FROM_AI);
+			--spare;
+			if (gunnerKind)
+				++gunnersBoarding;
+			else if (withGunners)
+				--hunterSeats;
+		}
+	}
+}
+
+// GeneralsX @feature ClaudeCode 23/12/2026 Janis: Minigunners in the Infantry general's Helix, one by default. A
+// replay played back for QA may ask for 0 to 2 (GX_QA_HELIX_GUNNERS), to compare; never read in a live game.
+Int MaverickAI::rushHelixGunners()
+{
+	if (TheRecorder && TheRecorder->isPlaybackMode())
+		if (const char *qa = getenv("GX_QA_HELIX_GUNNERS"))
+			if (*qa >= '0' && *qa <= '2')
+				return *qa - '0';
+	return 1;
+}
+
+// GeneralsX @feature ClaudeCode 23/12/2026 Janis: the Air Force general's Chinook lets its riders fire. Filled with
+// Missile Defenders at home, it hunts supply trucks and workers, hovering over them, and goes home from anti-air.
+void MaverickAI::rushUseCombatChinook(Object *chinook, Player *player, const Coord3D &home, const Coord3D *rally)
+{
+	AIUpdateInterface *ai = chinook->getAI();
+	ContainModuleInterface *contain = chinook->getContain();
+	if (!ai || !contain)
+		return;
+	const Coord3D &pos = *chinook->getPosition();
+	const Coord3D *goal = ai->getGoalPosition();
+	auto moveTo = [&](const Coord3D &to, Real slack) {
+		if (!ai->isMoving() || !goal || sqr(goal->x - to.x) + sqr(goal->y - to.y) > sqr(slack))
+			ai->aiMoveToPosition(&to, CMD_FROM_AI);
+	};
+	if (contain->getContainCount() >= 5)
+	{
+		Object *target = nullptr;
+		Real best = 0.0f;
+		for (Object *enemy = TheGameLogic->getFirstObject(); enemy; enemy = enemy->getNextObject())
+		{
+			if (enemy->isEffectivelyDead() || enemy->isContained() || player->getRelationship(enemy->getTeam()) != ENEMIES ||
+				!maverickKnowsAbout(enemy, player->getPlayerIndex()))
+				continue;
+			const Coord3D &other = *enemy->getPosition();
+			const Real distance = sqr(pos.x - other.x) + sqr(pos.y - other.y);
+			const Real threat = rushWeaponRangeWithPassengers(enemy, WEAPON_ANTI_AIRBORNE_VEHICLE);
+			if (threat > 0.0f && distance <= sqr(threat + 80.0f))
+			{
+				moveTo(home, 15.0f);
+				if (TheGlobalData->m_aiTrace && (!goal || sqr(goal->x - home.x) + sqr(goal->y - home.y) > sqr(15.0f)))
+					printf("GX_GUNSHIP_HOME %u %d %d %s\n", TheGameLogic->getFrame(), player->getPlayerIndex(), int(chinook->getID()),
+					       enemy->getTemplate()->getName().str());
+				return;
+			}
+			if ((enemy->isKindOf(KINDOF_HARVESTER) || enemy->isKindOf(KINDOF_DOZER)) && !enemy->isKindOf(KINDOF_AIRCRAFT) &&
+				(!target || distance < best))
+			{
+				target = enemy;
+				best = distance;
+			}
+		}
+		if (target)
+		{
+			if (TheGlobalData->m_aiTrace && (!goal || sqr(goal->x - target->getPosition()->x) + sqr(goal->y - target->getPosition()->y) > sqr(60.0f)))
+				printf("GX_GUNSHIP_HUNT %u %d %d %s\n", TheGameLogic->getFrame(), player->getPlayerIndex(), int(chinook->getID()),
+				       target->getTemplate()->getName().str());
+			moveTo(*target->getPosition(), 60.0f);
+		}
+		else if (rally)
+			moveTo(*rally, 180.0f);
+		return;
+	}
+	// Loading at home: the Supply Center would send it after boxes otherwise.
+	if (sqr(pos.x - home.x) + sqr(pos.y - home.y) > sqr(250.0f))
+		moveTo(home, 60.0f);
+	UnsignedInt spare = contain->getContainMax() - contain->getContainCount();
+	for (Object *ally = TheGameLogic->getFirstObject(); ally && spare > 0; ally = ally->getNextObject())
+	{
+		if (ally->getControllingPlayer() != player || ally->isEffectivelyDead() || ally->isContained() ||
+			!ally->isKindOf(KINDOF_INFANTRY) || !strstr(ally->getTemplate()->getName().str(), "MissileDefender") ||
+			!contain->isValidContainerFor(ally, TRUE))
+			continue;
+		AIUpdateInterface *rider = ally->getAI();
+		if (!rider || rider->isAttacking() || (ally->getTeam() != player->getDefaultTeam() && !rider->isIdle()))
+			continue;
+		const Coord3D &candidate = *ally->getPosition();
+		if (sqr(pos.x - candidate.x) + sqr(pos.y - candidate.y) <= sqr(900.0f))
+		{
+			if (rider->getGoalObject() != chinook)
+				rider->aiEnter(chinook, CMD_FROM_AI);
 			--spare;
 		}
 	}

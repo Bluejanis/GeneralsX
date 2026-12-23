@@ -501,10 +501,22 @@ Bool NGMPGame::updateLobbyMessages()
 		for (Int i = 0; i < MAX_SLOTS; ++i)
 			isPlayer = isPlayer || (m_Slots[i].isHuman() && m_Slots[i].m_userID == connection.first);
 
-		// GeneralsX @bugfix ClaudeCode 23/12/2026 Janis: sent every second even after an answer. A player who left and
-		// came back over the same connection, or whose game started afresh, holds no rules but still matches its old answer.
-		if (isPlayer && sendRules)
+		const auto ack = m_lobbyRulesAcknowledgements.find(connection.first);
+		static const Bool qaLog = std::getenv("GX_QA_ONLINE") != nullptr;
+		if (isPlayer && sendRules && (ack == m_lobbyRulesAcknowledgements.end() ||
+			ack->second.connection != connection.second.m_hSteamConnection))
+		{
 			connection.second.SendPacket(ENetworkChannels::LobbyRules, rules, sizeof(rules));
+			if (qaLog)
+				fprintf(stderr, "[GXQA] rules sent to %lld rev=%u handle=%u\n", (long long)connection.first, m_lobbyRulesRevision,
+				        unsigned(connection.second.m_hSteamConnection));
+		}
+		else if (qaLog && isHost && sendRules && isPlayer)
+			fprintf(stderr, "[GXQA] rules not resent to %lld: ack rev=%u handle=%u (current rev=%u handle=%u)\n",
+			        (long long)connection.first, ack->second.revision, ack->second.connection, m_lobbyRulesRevision,
+			        unsigned(connection.second.m_hSteamConnection));
+		else if (qaLog && isHost && sendRules && !isPlayer)
+			fprintf(stderr, "[GXQA] connection %lld is not a player slot\n", (long long)connection.first);
 
 		SteamNetworkingMessage_t *messages[255] = {};
 		const int count = connection.second.Recv(messages, true);
@@ -514,13 +526,19 @@ Bool NGMPGame::updateLobbyMessages()
 			const Int length = static_cast<Int>(messages[i]->m_cbSize);
 			if (isPlayer && length > 1 && data[0] == static_cast<uint8_t>(ENetworkChannels::LobbyTransfer))
 				m_lobbyTransfer.handleMessage(connection.first, data + 1, length - 1);
+			if (qaLog && length > 0 && data[0] == static_cast<uint8_t>(ENetworkChannels::LobbyRules))
+				fprintf(stderr, "[GXQA] rules packet from %lld player=%d length=%d (expected %d) host=%lld\n", (long long)connection.first,
+				        int(isPlayer), length, int(sizeof(rules) + 1), (long long)m_hostUserID);
 			if (isPlayer && length == sizeof(rules) + 1 && data[0] == static_cast<uint8_t>(ENetworkChannels::LobbyRules))
 			{
 				const uint8_t *payload = data + 1;
 				if (isHost)
 				{
-					if (m_lobbyRulesRevision && std::memcmp(rules, payload, sizeof(rules)) == 0)
+					const Bool match = m_lobbyRulesRevision && std::memcmp(rules, payload, sizeof(rules)) == 0;
+					if (match)
 						m_lobbyRulesAcknowledgements[connection.first] = {connection.second.m_hSteamConnection, m_lobbyRulesRevision};
+					if (qaLog)
+						fprintf(stderr, "[GXQA] rules answer from %lld %s\n", (long long)connection.first, match ? "matches" : "differs");
 				}
 				else if (connection.first == m_hostUserID &&
 					std::memcmp(rules + 5, payload + 5, 8) == 0 &&
@@ -531,6 +549,9 @@ Bool NGMPGame::updateLobbyMessages()
 					for (Int j = 0; j < 4; ++j)
 						revision |= static_cast<uint32_t>(payload[1 + j]) << (8 * j);
 					const Bool saved = MultiplayerSave::hasSelectedSave(*this);
+					if (qaLog)
+						fprintf(stderr, "[GXQA] rules from host rev=%u (mine %u) minutes=%d advertised=%d\n", revision,
+						        m_lobbyRulesRevision, int(payload[0]), m_advertisedNoRushMinutes);
 					if (revision && revision >= m_lobbyRulesRevision &&
 						(saved ? payload[0] == minutes : payload[0] == m_advertisedNoRushMinutes) &&
 						applyAISettings(payload + teamOffset, rulesChanged))
@@ -889,25 +910,6 @@ void NGMPGame::reset(void)
 	m_hostUserID = -1;
 	resetLobbyRules();
 	GameInfo::reset();
-}
-
-// GeneralsX @bugfix ClaudeCode 23/12/2026 Janis: after a match both players come back into the same lobby over the
-// same peer connection, so nothing told the host to send its rules again, the server still marked the guest as
-// accepted, and packets the old match sent late were handed to the next one.
-void NGMPGame::onReturnFromMatch()
-{
-	StopCountdown();
-	m_lobbyTransfer.stop();
-	m_lobbyRulesAcknowledgements.clear();
-	m_nextLobbyRulesSend = {};
-	if (!amIHost())
-		m_lobbyRulesRevision = 0;
-	if (NetworkMesh *mesh = NGMP_OnlineServicesManager::GetNetworkMesh())
-	{
-		std::lock_guard<std::recursive_mutex> lock(mesh->GetConnectionsMutex());
-		for (auto &connection : mesh->GetAllConnections())
-			connection.second.discardEarlyGamePackets();
-	}
 }
 
 void NGMPGame::StartCountdown()

@@ -322,6 +322,9 @@ void AIPlayer::doTactics()
 	m_tacticsTimer = LOGICFRAMES_PER_SECOND / 2;
 	rememberEnemyArmy( now );
 	driveNuclearTanks( now );
+	keepOutOfMines( now );
+	ambushSupplies( now );
+	buyMinesForExposedBuildings( now );
 
 	const Real homeRadiusSqr = sqr( m_baseRadius * 1.25f );
 	const Int me = m_player->getPlayerIndex();
@@ -776,9 +779,47 @@ void AIPlayer::doTactics()
 				}
 
 				Coord3D waveSiegePos = maverickComputeOffsetToward( waveMoveTarget, m_baseCenter, 260.0f );
+				// GeneralsX @feature ClaudeCode 23/12/2026 Janis: the Nuke tank rush hits two supply spots at once.
+				Coord3D secondTarget;
+				Bool split = FALSE;
+				if( launchCount >= 4 && nuclearTankRush() )
+				{
+					Real bestSecond = 0.0f;
+					for( Object *enemy = TheGameLogic->getFirstObject(); enemy; enemy = enemy->getNextObject() )
+					{
+						if( enemy->isEffectivelyDead() || m_player->getRelationship( enemy->getTeam() ) != ENEMIES ||
+						    !(enemy->isKindOf( KINDOF_CASH_GENERATOR ) || enemy->isKindOf( KINDOF_HARVESTER )) ||
+						    !maverickKnowsAbout( enemy, me ) || wingDist( *enemy->getPosition(), rushTarget ) < sqr( 700.0f ) )
+							continue;
+						const Real d = wingDist( *enemy->getPosition(), m_baseCenter );
+						if( !split || d < bestSecond )
+						{
+							bestSecond = d;
+							secondTarget = *enemy->getPosition();
+							split = TRUE;
+						}
+					}
+					// No second supply spot seen yet: another enemy start, where its Supply Center stands.
+					for( Int s = 0; !split && s < MAX_PLAYER_COUNT; ++s )
+					{
+						Coord3D there;
+						if( m_startOccupied[ s ] && maverickStartPositionLoc( s, &there ) &&
+						    wingDist( there, rushTarget ) >= sqr( 700.0f ) && wingDist( there, m_baseCenter ) >= sqr( 1500.0f ) )
+						{
+							secondTarget = there;
+							split = TRUE;
+						}
+					}
+					if( TheGlobalData->m_aiTrace )
+						printf( "GX_NUKE_WAVE %u %d %d %d\n", now, me, launchCount, int( split ) );
+					if( split && TheGlobalData->m_aiTrace )
+						printf( "GX_NUKE_SPLIT %u %d %d %.0f %.0f %.0f %.0f\n", now, me, launchCount, rushTarget.x, rushTarget.y, secondTarget.x, secondTarget.y );
+				}
 				for( Int i = reserveCount; i < numAvail; ++i )
 				{
 					const Coord3D *dest = maverickIsLongRangeSiege( availUnits[ i ] ) ? &waveSiegePos : &waveMoveTarget;
+					if( split && (i - reserveCount) % 2 == 1 )
+						dest = &secondTarget;
 					availUnits[ i ]->getAI()->aiAttackMoveToPosition( dest, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );
 				}
 				// GeneralsX @tweak ClaudeCode 20/12/2026 Janis: anti-air vehicles idle at home cover the wave against

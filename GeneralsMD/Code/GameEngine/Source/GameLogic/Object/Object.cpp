@@ -4811,6 +4811,12 @@ void Object::onDie( DamageInfo *damageInfo )
 		printf("GX_DEATH %u %d %d %d %d %s\n", TheGameLogic->getFrame(), getControllingPlayer()->getPlayerIndex(),
 		       int(getID()), int(damageInfo->in.m_sourceID), killerOwner ? killerOwner->getPlayerIndex() : -1,
 		       getTemplate()->getName().str());
+		// GeneralsX @feature ClaudeCode 23/12/2026 Janis: deaths to mines, to measure how well the AI keeps out of them.
+		if (killer && (killer->isKindOf(KINDOF_MINE) || killer->isKindOf(KINDOF_DEMOTRAP) || killer->isKindOf(KINDOF_BOOBY_TRAP)))
+			printf("GX_MINE_KILL %u %d %s %s %.0f %.0f stealthed=%d detected=%d\n", TheGameLogic->getFrame(),
+			       getControllingPlayer()->getPlayerIndex(), getTemplate()->getName().str(), killer->getTemplate()->getName().str(),
+			       killer->getPosition()->x, killer->getPosition()->y, int(killer->testStatus(OBJECT_STATUS_STEALTHED)),
+			       int(killer->testStatus(OBJECT_STATUS_DETECTED)));
 	}
 	Bool selfInflicted = (damageInfo->in.m_sourceID == getID());
 

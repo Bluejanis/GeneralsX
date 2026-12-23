@@ -781,6 +781,11 @@ void NGMP_OnlineServicesManager::requestLobbyDetailsAsync(int64_t lobbyId) {
                     }
                     m_lobbyDetailsApplied = request;
                 }
+                if (getenv("GX_QA_ONLINE"))
+                {
+                    fprintf(stderr, "[GXQA] lobby details: %.1500s\n", response.text.c_str());
+                    fflush(stderr);
+                }
 
                 int64_t ownerId = lobbyIter.value("Owner", lobbyIter.value("owner", int64_t(-1)));
                 std::string mapName = lobbyIter.value("MapName", lobbyIter.value("map_name", ""));

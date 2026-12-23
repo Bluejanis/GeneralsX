@@ -1290,7 +1290,7 @@ void MainMenuUpdate( WindowLayout *layout, void *userData )
 			s_waitingUpdateCheckBeforeOnline = FALSE;
 			ClearGSMessageBoxes();
 
-			if (UpdateChecker::hasUpdate())
+			if (UpdateChecker::hasUpdate() && !getenv("GX_QA_ONLINE"))
 			{
 				UnicodeString msg(L"A newer version of GeneralsX is available. You must update before playing online.");
 				const char* tag = UpdateChecker::getLatestTag();
@@ -1986,7 +1986,8 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 
 #if defined(SAGE_USE_NGMP) && defined(SAGE_UPDATE_CHECK)
 				// GeneralsX @feature fbraz3 07/10/2026 Require latest game version and gate Online button until update check finishes
-				if (!NGMP::IsDevelopment()) {
+				// GeneralsX @feature ClaudeCode 23/12/2026 The two-PC online test driver runs local builds.
+				if (!NGMP::IsDevelopment() && !getenv("GX_QA_ONLINE")) {
 					if (UpdateChecker::hasUpdate()) {
 						UnicodeString msg(L"A newer version of GeneralsX is available. You must update before playing online.");
 						const char* tag = UpdateChecker::getLatestTag();
