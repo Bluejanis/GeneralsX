@@ -43,6 +43,11 @@
 #include "GameNetwork/GeneralsOnline/OnlineServices_StatsInterface.h"
 #endif
 
+#if defined(SAGE_USE_NGMP)
+// Defined in QAOnlineDriver.cpp, at global scope.
+void GXQAOnlineUpdate();
+#endif
+
 namespace GeneralsX
 {
 namespace Online
@@ -67,8 +72,7 @@ void updateOnlineServices(bool headless)
 	{
 		NGMP_OnlineServicesManager::getInstance().update();
 		// GeneralsX @feature Bluejanis QA driver for scripted online lobby tests (inactive unless its env vars are set).
-		void GXQAOnlineUpdate();
-		GXQAOnlineUpdate();
+		::GXQAOnlineUpdate();
 	}
 #else
 	(void)headless;
