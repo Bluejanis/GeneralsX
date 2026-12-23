@@ -245,9 +245,12 @@ void AIPlayer::doAdaptiveEconomy()
 				needed = power;
 		}
 		const UnsignedInt frame = TheGameLogic->getFrame();
+		const UnsignedInt hqCost = hq ? (UnsignedInt)hq->calcCostToBuild(m_player) : 0;
 		const Bool settled = TheGameLogic->followsAIRules(AI_RULES_RUSH_SETTLES) && isRushAI() && hq && !needed &&
-		    (frame >= 480u * LOGICFRAMES_PER_SECOND || (frame >= 240u * LOGICFRAMES_PER_SECOND && rushIsStalled(m_player))) &&
-		    cashOnHand >= (UnsignedInt)hq->calcCostToBuild(m_player) + 1500;
+		    ((TheGameLogic->followsAIRules(AI_RULES_HQ_BEHIND_BASE) && frame >= 360u * LOGICFRAMES_PER_SECOND &&
+		      cashOnHand >= hqCost + 3000) ||
+		     ((frame >= 480u * LOGICFRAMES_PER_SECOND || (frame >= 240u * LOGICFRAMES_PER_SECOND && rushIsStalled(m_player))) &&
+		      cashOnHand >= hqCost + 1500));
 		Bool planned = FALSE;
 		for (BuildListInfo *info = m_player->getBuildList(); (needed || settled) && info && !planned; info = info->getNext())
 			planned = info->getTemplateName() == hq->getName() && info->getObjectID() == INVALID_ID && info->isBuildable() &&

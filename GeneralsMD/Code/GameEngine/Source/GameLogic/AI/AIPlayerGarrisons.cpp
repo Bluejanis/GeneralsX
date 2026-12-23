@@ -18,13 +18,15 @@
 
 // AIPlayerGarrisons.cpp ////////////////////////////////////////////////////////////////////////
 // GeneralsX @feature ClaudeCode 23/12/2026 Janis: China lost its Gattlings to a building full of rocket soldiers.
-// A garrison is cleared by weapons that kill the people inside (building clearers, vehicle flame, Microwave), not by
-// shooting the walls. Clearers near a garrison that threatens our army go for it, two per building; other vehicles
-// that are hit from inside back off instead of trading with it; with no clearer at hand the AI trains one.
+// A garrison is cleared by weapons that kill the people inside, or destroyed from beyond its reach by artillery.
+// Clearers (and artillery) near a garrison go for it, two per building; other vehicles that are hit from inside back
+// off instead of trading with it; with neither at hand the AI trains the cheapest one.
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "MaverickAI.h"
+#include "GameLogic/Module/DumbProjectileBehavior.h"
+#include "GameLogic/Module/MissileAIUpdate.h"
 
 using namespace MaverickAI;
 
@@ -43,6 +45,73 @@ static Bool clearsGarrison(const ThingTemplate *tmpl)
 				return TRUE;
 		}
 	return strstr(tmpl->getName().str(), "TankMicrowave") != nullptr;
+}
+
+// The engine kills the people inside through occupant-killing damage (flash-bangs, Microwave) or shells and missiles
+// that kill occupants on impact (toxins, flame, neutron shells). Weapons merely allowed to target a garrison (Gattlings)
+// only shoot the walls.
+static Bool weaponClears(const WeaponTemplate *wt)
+{
+	if (!wt || !(wt->getAntiMask() & WEAPON_ANTI_GROUND))
+		return FALSE;
+	if (wt->getDamageType() == DAMAGE_KILL_GARRISONED)
+		return TRUE;
+	const ThingTemplate *shell = wt->getProjectileTemplate();
+	if (!shell)
+		return FALSE;
+	const ModuleInfo &modules = shell->getBehaviorModuleInfo();
+	for (Int i = 0; i < modules.getCount(); ++i)
+	{
+		const AsciiString &name = modules.getNthName(i);
+		const ModuleData *data = modules.getNthData(i);
+		if (name == "DumbProjectileBehavior" && data &&
+		    static_cast<const DumbProjectileBehaviorModuleData *>(data)->m_garrisonHitKillCount > 0)
+			return TRUE;
+		if (name == "MissileAIUpdate" && data && static_cast<const MissileAIUpdateModuleData *>(data)->m_garrisonHitKillCount > 0)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+// The slot of a weapon this unit carries now that clears a garrison (a Ranger's flash-bangs once upgraded), or -1.
+static Int clearingSlot(const Object *o)
+{
+	for (Int slot = PRIMARY_WEAPON; slot < WEAPONSLOT_COUNT; ++slot)
+	{
+		const Weapon *w = o->getWeaponInWeaponSlot((WeaponSlotType)slot);
+		if (w && weaponClears(w->getTemplate()))
+			return slot;
+	}
+	return -1;
+}
+
+// What a factory can train that clears a garrison out of the box, or outranges it (artillery).
+static Bool trainedClearer(const ThingTemplate *tmpl)
+{
+	const char *name = tmpl->getName().str();
+	if (strstr(name, "Tomahawk") || strstr(name, "InfernoCannon") || strstr(name, "NukeCannon") ||
+	    strstr(name, "SCUDLauncher") || strstr(name, "ScudLauncher") || strstr(name, "RocketBuggy"))
+		return TRUE;
+	const WeaponTemplateSetVector &sets = tmpl->getWeaponTemplateSets();
+	for (Int slot = 0; !sets.empty() && slot < WEAPONSLOT_COUNT; ++slot)
+		if (weaponClears(sets[0].getNth((WeaponSlotType)slot)))
+			return TRUE;
+	return FALSE;
+}
+
+// Before the weapon data was read, a name-and-damage guess picked clearers and only the main weapon was used.
+static Bool garrisonClearer(const Object *o, Int *slot)
+{
+	*slot = PRIMARY_WEAPON;
+	if (!TheGameLogic->followsAIRules(AI_RULES_GARRISON_WEAPON_DATA))
+		return clearsGarrison(o->getTemplate());
+	*slot = clearingSlot(o);
+	return *slot >= 0 || maverickIsLongRangeSiege(o);
+}
+
+static Bool trainableClearer(const ThingTemplate *tmpl)
+{
+	return TheGameLogic->followsAIRules(AI_RULES_GARRISON_WEAPON_DATA) ? trainedClearer(tmpl) : clearsGarrison(tmpl);
 }
 
 static Bool occupiedGarrison(const Object *o)
@@ -76,7 +145,8 @@ void AIPlayer::handleGarrisons()
 	// Clearers already on their way count first, so the same building does not draw everyone.
 	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
 	{
-		if (o->getControllingPlayer() != m_player || o->isEffectivelyDead() || !o->getAI() || !clearsGarrison(o->getTemplate()))
+		Int ignored;
+		if (o->getControllingPlayer() != m_player || o->isEffectivelyDead() || !o->getAI() || !garrisonClearer(o, &ignored))
 			continue;
 		haveClearer = TRUE;
 		const Object *victim = o->getAI()->getCurrentVictim();
@@ -107,11 +177,14 @@ void AIPlayer::handleGarrisons()
 		if (nearest < 0)
 			continue;
 		Object *garrison = garrisons[nearest];
-		if (clearsGarrison(o->getTemplate()))
+		Int slot;
+		if (garrisonClearer(o, &slot))
 		{
 			if (ai->getCurrentVictim() == garrison || clearing[nearest] >= 2 || (!ai->isIdle() && ai->getCurrentVictim()) ||
 			    o->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, garrison, CMD_FROM_AI) < ATTACKRESULT_POSSIBLE_AFTER_MOVING)
 				continue;
+			if (slot > PRIMARY_WEAPON)
+				o->setWeaponLock((WeaponSlotType)slot, LOCKED_TEMPORARILY);
 			ai->aiAttackObject(garrison, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 			++clearing[nearest];
 			if (TheGlobalData->m_aiTrace)
@@ -141,7 +214,7 @@ void AIPlayer::handleGarrisons()
 	const ThingTemplate *cheapest = nullptr;
 	for (const ThingTemplate *t = TheThingFactory->firstTemplate(); t; t = t->friend_getNextTemplate())
 		if ((t->isKindOf(KINDOF_VEHICLE) || t->isKindOf(KINDOF_INFANTRY)) && !t->isKindOf(KINDOF_AIRCRAFT) &&
-		    m_player->canBuild(t) && clearsGarrison(t) && findFactory(t, true) &&
+		    m_player->canBuild(t) && trainableClearer(t) && findFactory(t, true) &&
 		    (!cheapest || t->calcCostToBuild(m_player) < cheapest->calcCostToBuild(m_player)))
 			cheapest = t;
 	if (cheapest && queueMaverickDefaultTeamUnit(cheapest))

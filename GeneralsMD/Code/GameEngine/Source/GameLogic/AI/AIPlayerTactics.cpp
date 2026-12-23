@@ -741,4 +741,5 @@ void AIPlayer::doTactics()
 			}
 		}
 	}
+	useIdleArmy(scan);
 }

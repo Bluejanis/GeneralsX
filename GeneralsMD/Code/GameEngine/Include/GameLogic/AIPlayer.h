@@ -530,6 +530,7 @@ protected:
 	void rebuildInfluence();
 	void doTactics();
 	void commandTeams(const MaverickAI::TacticsScan &scan);
+	void useIdleArmy(const MaverickAI::TacticsScan &scan);
 	void doRetreats();
 	void doCapture();
 	void doHijack();

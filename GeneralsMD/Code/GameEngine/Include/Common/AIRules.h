@@ -195,5 +195,20 @@ enum AIRules
 	// (minute 4 once the rush has stalled) it builds its Command Center again with $1.5k to spare, not only for a
 	// general's power; China Mavericks build an Internet Center from minute 10 with $4k.
 	AI_RULES_RUSH_SETTLES,
-	AI_RULES_CURRENT = AI_RULES_RUSH_SETTLES
+	// GeneralsX @feature ClaudeCode 23/12/2026 Janis: more units clear buildings than the first garrison rule knew.
+	// A clearer is now any unit carrying a weapon that kills the people inside, read from the weapon data rather than
+	// guessed from names: flash-bangs once Rangers have them, Microwave, toxin Rebels and Tractors, flame, neutron
+	// shells. A clearing weapon that is not the main one is switched to first. Artillery that outranges a garrison
+	// (Tomahawk, Inferno Cannon, Scud Launcher, Rocket Buggy) goes for the building too.
+	AI_RULES_GARRISON_WEAPON_DATA,
+	// GeneralsX @feature ClaudeCode 23/12/2026 Janis: China had room behind its base and $20k but its new HQ waited
+	// 11 minutes for a safe build site. A Rush AI with $3k to spare after the HQ rebuilds it from minute 6, and a
+	// lost Command Center whose old site is held by the enemy is placed behind the base instead.
+	AI_RULES_HQ_BEHIND_BASE,
+	// GeneralsX @feature ClaudeCode 23/12/2026 Janis: China's army of 26 units sat idle in its base. Healthy idle units
+	// at home join the nearest fight of ours or an ally that help can still win (a raid on the base first, being
+	// closest); a single unit only joins one near home. Otherwise they wait at the front of the base, behind its
+	// defences on the side of the nearest enemy, ready for the next wave or defence.
+	AI_RULES_ARMY_NEVER_IDLE,
+	AI_RULES_CURRENT = AI_RULES_ARMY_NEVER_IDLE
 };

@@ -286,7 +286,13 @@ void AISkirmishPlayer::processBaseBuilding()
 				continue;
 			// Make sure it is safe to build here.
 			if (!isLocationSafe(info->getLocation(), curPlan)) {
-				continue;
+				// A lost Command Center whose old site is held by the enemy goes behind the base instead of waiting.
+				if (!TheGameLogic->followsAIRules(AI_RULES_HQ_BEHIND_BASE) || !isMaverickAI() || !curPlan->isKindOf(KINDOF_COMMANDCENTER) ||
+				    m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_COMMANDCENTER), KINDOFMASK_NONE) != 0)
+					continue;
+				shelterSuperweapon(curPlan, info);
+				if (!isLocationSafe(info->getLocation(), curPlan))
+					continue;
 			}
 			// The front can move between the decision for new supplies and the construction.
 			if (info->isPriorityBuild() && curPlan->isKindOf(KINDOF_CASH_GENERATOR) && isCloserToEnemy(info->getLocation())) {
