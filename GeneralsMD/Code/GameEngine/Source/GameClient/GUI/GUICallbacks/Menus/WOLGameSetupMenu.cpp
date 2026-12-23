@@ -2238,7 +2238,11 @@ void WOLGameSetupMenuUpdate( WindowLayout * layout, void *userData)
 			WOLDisplayGameOptions();
 		}
 		if (!message.isEmpty())
+		{
 			GadgetListBoxAddEntryText(listboxGameSetupChat, message, GameSpyColor[GSCOLOR_DEFAULT], -1, -1);
+			if (std::getenv("GX_QA_ONLINE"))
+				fprintf(stderr, "[GXQA] chat: %ls\n", message.str());
+		}
 	}
 #endif
 
