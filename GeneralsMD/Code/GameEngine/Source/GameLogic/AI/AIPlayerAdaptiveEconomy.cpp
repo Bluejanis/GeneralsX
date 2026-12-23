@@ -244,11 +244,15 @@ void AIPlayer::doAdaptiveEconomy()
 			if (power && power->getRequiredScience() != SCIENCE_INVALID && m_player->hasScience(power->getRequiredScience()))
 				needed = power;
 		}
+		const UnsignedInt frame = TheGameLogic->getFrame();
+		const Bool settled = TheGameLogic->followsAIRules(AI_RULES_RUSH_SETTLES) && isRushAI() && hq && !needed &&
+		    (frame >= 480u * LOGICFRAMES_PER_SECOND || (frame >= 240u * LOGICFRAMES_PER_SECOND && rushIsStalled(m_player))) &&
+		    cashOnHand >= (UnsignedInt)hq->calcCostToBuild(m_player) + 1500;
 		Bool planned = FALSE;
-		for (BuildListInfo *info = m_player->getBuildList(); needed && info && !planned; info = info->getNext())
+		for (BuildListInfo *info = m_player->getBuildList(); (needed || settled) && info && !planned; info = info->getNext())
 			planned = info->getTemplateName() == hq->getName() && info->getObjectID() == INVALID_ID && info->isBuildable() &&
 			    info->isPriorityBuild();
-		if (needed && !planned)
+		if ((needed || settled) && !planned)
 		{
 			const UnsignedInt cost = hq->calcCostToBuild(m_player);
 			const Bool placed = cashOnHand >= cost && TheBuildAssistant->canMakeUnit(builder, hq) == CANMAKE_OK;
@@ -258,7 +262,7 @@ void AIPlayer::doAdaptiveEconomy()
 				hqHold = cost;
 			if (TheGlobalData->m_aiTrace)
 				printf("GX_HQ_FOR_POWER %u %d %s %s %u %d\n", TheGameLogic->getFrame(), m_player->getPlayerIndex(), hq->getName().str(),
-				       needed->getName().str(), cashOnHand, int(placed));
+				       needed ? needed->getName().str() : "settled", cashOnHand, int(placed));
 		}
 	}
 
@@ -319,6 +323,12 @@ void AIPlayer::doAdaptiveEconomy()
 		else if (cashOnHand >= 5000 && m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_WARFACTORY), KINDOFMASK_NONE) == 0)
 			queueRushStructure(KINDOF_FS_WARFACTORY, 1);
 	}
+	// Hackers are income that needs no supply pile: China builds their Internet Center once the game settles.
+	if (TheGameLogic->followsAIRules(AI_RULES_RUSH_SETTLES) && adaptive && isMaverickAI() && m_player->getSide().startsWith("China") &&
+	    m_wingRole != WingPocket && !TheGameLogic->isInSinglePlayerGame() && !TheGameLogic->isNoRushEconomyPhase() &&
+	    TheGameLogic->getFrame() >= 600u * LOGICFRAMES_PER_SECOND && cashOnHand >= 4000 &&
+	    m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_INTERNET_CENTER), KINDOFMASK_NONE) == 0)
+		queueRushStructure(KINDOF_FS_INTERNET_CENTER, 1);
 
 	if( !TheGameLogic->isInSinglePlayerGame() && !isSavingForSupplyCenter() && isOutOfSupplies() )
 		queueNextSupplyCenter();

@@ -351,6 +351,7 @@ protected:
 	void doSalvage();
 	void fetchCrates();
 	void unloadDoomedTransports();
+	void handleGarrisons();
 	Object *demolitionTarget(const Coord3D &from) const;
 public:
 	enum Opening { OPENING_NORMAL, OPENING_HIJACK_RUSH, OPENING_ROCKET_RUSH, OPENING_DEMOLITION_RUSH };
@@ -466,6 +467,7 @@ protected:
 	// Where the walking Hijacker was revealed with enemies near, and how long it keeps backing off.
 	ObjectID m_earlyFootRevealActor=INVALID_ID;
 	UnsignedInt m_earlyFootRetreatUntil=0;
+	UnsignedInt m_garrisonClearerOrdered=0;	///< last clearer trained for a garrison (not saved: every PC resets it alike)
 	FootVisit m_earlyFootRevealed[4]{};
 	// Where raid cars were shot at, kept clear of for a while.
 	FootVisit m_raidHitSpots[6]{};

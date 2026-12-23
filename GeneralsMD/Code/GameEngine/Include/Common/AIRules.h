@@ -186,5 +186,14 @@ enum AIRules
 	// - It lost 54 Microwave Tanks and 20 Stealth Fighters from stock teams: two Microwave Tanks and four Stealth Fighters
 	//   at most (the Raptor wing's own Stealth Fighters stay within that).
 	AI_RULES_DEFCON_NOTES,
-	AI_RULES_CURRENT = AI_RULES_DEFCON_NOTES
+	// GeneralsX @feature ClaudeCode 23/12/2026 Janis: China lost Gattlings to a building full of his rocket soldiers and
+	// nobody cleared it. Units whose weapons kill a garrison (building clearers, vehicle flame, Microwave) go for a
+	// garrison near our army, two per building; a vehicle that can't clear it and is hit from inside backs off; with
+	// none at hand and $2k+ the AI trains the cheapest one it can.
+	AI_RULES_GARRISON_HANDLING,
+	// GeneralsX @feature ClaudeCode 23/12/2026 Janis: the Rush AI should settle into a solid game later. From minute 8
+	// (minute 4 once the rush has stalled) it builds its Command Center again with $1.5k to spare, not only for a
+	// general's power; China Mavericks build an Internet Center from minute 10 with $4k.
+	AI_RULES_RUSH_SETTLES,
+	AI_RULES_CURRENT = AI_RULES_RUSH_SETTLES
 };
