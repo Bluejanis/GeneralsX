@@ -105,10 +105,10 @@ static void showMultiplayerAccessHelp()
 
 // GeneralsX @feature BenderAI 21/04/2026 In-game update checker for tagged release builds
 #ifdef SAGE_UPDATE_CHECK
-#include "Common/UpdateChecker.h"
+#include "GeneralsX/Services/UpdateChecker.h"
 #include "Common/ForkUpdater.h"
 #include "GameClient/GadgetPushButton.h"
-#include <SDL3/SDL.h>
+#include "Platform/PlatformOS.h"
 #endif
 
 // GeneralsX @feature GeneralsOnline NGMP browser-based login
@@ -2088,7 +2088,7 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 			{
 #ifdef SAGE_UPDATE_CHECK
 				// GeneralsX @feature BenderAI 21/04/2026 Open GitHub releases page instead of legacy GameSpy patch download
-				SDL_OpenURL(ForkUpdater::releasesPage());
+				GeneralsX::Platform::openBrowserURL(ForkUpdater::releasesPage());
 #elif defined(SAGE_USE_GAMESPY)
 				StartDownloadingPatches();
 #endif
@@ -2104,7 +2104,7 @@ WindowMsgHandledType MainMenuSystem( GameWindow *window, UnsignedInt msg,
 				}
 				else if (ForkUpdater::state() == ForkUpdater::STATE_MANUAL)
 				{
-					SDL_OpenURL(ForkUpdater::releasesPage());
+					GeneralsX::Platform::openBrowserURL(ForkUpdater::releasesPage());
 				}
 			}
 #endif
