@@ -61,6 +61,29 @@ static const char* localReleaseTag()
     return GitReleaseName[0] != '\0' ? GitReleaseName : GitTag;
 }
 
+// GeneralsX @bugfix ClaudeCode 23/12/2026 Janis: a local preview build has no commit date, so its name
+// "1.6.14-preview" was compared with the release tag "1.6.13-bluejanis-2026-12-22" as text and the newer preview
+// was told to update before going online. The leading version numbers decide first; dates only between builds
+// of the same version.
+static bool parseVersion(const char* s, int out[3])
+{
+    out[0] = out[1] = out[2] = 0;
+    return s && sscanf(s, "%d.%d.%d", &out[0], &out[1], &out[2]) == 3;
+}
+
+// -1 remote older, 0 same version or unknown, 1 remote newer.
+static int compareReleaseVersions(const char* remoteTag)
+{
+    int remote[3], local[3];
+    const char* localVersion = GitReleaseVersion[0] != '\0' ? GitReleaseVersion : localReleaseTag();
+    if (!parseVersion(remoteTag, remote) || !parseVersion(localVersion, local))
+        return 0;
+    for (int i = 0; i < 3; ++i)
+        if (remote[i] != local[i])
+            return remote[i] > local[i] ? 1 : -1;
+    return 0;
+}
+
 // ---------------------------------------------------------------------------
 // libcurl write callback: accumulates response body into a std::string*
 // ---------------------------------------------------------------------------
@@ -232,6 +255,12 @@ static int SDLCALL threadFunc(void* /*userData*/)
         {
             hasUpdate = false;
             fprintf(stderr, "[UpdateChecker] Local tag matches remote tag precisely ('%s'). No update.\n", localReleaseTag());
+            fflush(stderr);
+        }
+        else if (const int newer = compareReleaseVersions(latestTag))
+        {
+            hasUpdate = newer > 0;
+            fprintf(stderr, "[UpdateChecker] Version numbers differ (remote '%s', local '%s'). hasUpdate=%d\n", latestTag, GitReleaseVersion, (int)hasUpdate);
             fflush(stderr);
         }
         else
