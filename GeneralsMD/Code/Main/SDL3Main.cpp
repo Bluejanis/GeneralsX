@@ -45,10 +45,7 @@
 #include "Common/Debug.h"
 #include "Common/OptionPreferences.h"
 #include "Common/version.h"  // GeneralsX @bugfix BenderAI 14/02/2026 Version class + TheVersion extern
-#include "SDL3GameEngine.h"
 #include "Common/ForkUpdater.h"
-#include "SDL3Device/SDL3SplashScreen.h"
-#include "AudioDriver/AudioDriver.h"
 #include "Platform/PlatformInput.h"
 #include "Platform/PlatformWindow.h"
 #include "GraphicsDriver/GraphicsDriver.h"
