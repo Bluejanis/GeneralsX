@@ -3743,6 +3743,7 @@ void AIPlayer::update()
 		doBattleBuses();
 		if (!earlyRaid) doTechnicalRaids();
 		doSalvage();
+		fetchCrates();
 		fixUnreachableGoals();
 		doTechnicalSafety();
 		if (m_player->getSide().startsWith("GLA"))
@@ -4053,7 +4054,7 @@ void AIPlayer::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 20;
+	XferVersion currentVersion = 21;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -4401,6 +4402,19 @@ void AIPlayer::xfer( Xfer *xfer )
 		xfer->xferBool(&m_aiCheats);
 	else if (xfer->getXferMode() == XFER_LOAD)
 		m_aiCheats = TRUE;
+	if (version >= 21)
+	{
+		xfer->xferObjectID(&m_earlyFootRevealActor);
+		xfer->xferUnsignedInt(&m_earlyFootRetreatUntil);
+		for (FootVisit &spot:m_earlyFootRevealed)
+		{
+			xfer->xferCoord3D(&spot.point);xfer->xferUnsignedInt(&spot.frame);
+		}
+		for (FootVisit &spot:m_raidHitSpots)
+		{
+			xfer->xferCoord3D(&spot.point);xfer->xferUnsignedInt(&spot.frame);
+		}
+	}
 }
 
 // ------------------------------------------------------------------------------------------------

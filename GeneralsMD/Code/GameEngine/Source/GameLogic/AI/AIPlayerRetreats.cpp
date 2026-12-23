@@ -371,6 +371,8 @@ void AIPlayer::doCapture()
 			continue;
 		if( !maverickKnowsAbout( obj, me ) )
 			continue;
+		if (TheGameLogic->followsAIRules(AI_RULES_CAPTURE_OWN_SIDE) && m_wingRole != WingFlank && !isOnOwnSide(*obj->getPosition()))
+			continue;
 		if (smart && capturer && capturer->getAI())
 		{
 			Coord3D approach = maverickComputeOffsetToward(*obj->getPosition(), *capturer->getPosition(), 75.0f);

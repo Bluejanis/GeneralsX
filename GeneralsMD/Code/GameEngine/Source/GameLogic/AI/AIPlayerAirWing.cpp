@@ -46,6 +46,12 @@ Bool AIPlayer::enoughWingAA(const ThingTemplate *unit) const
 // GeneralsX @bugfix ClaudeCode 20/12/2026 Janis: the Superweapon General had 38 Avengers standing in its base, money
 // that Humvees, Particle Cannons or Aurora Alphas would have used better; and late in the match Technicals die
 // without a kill. Avengers stop at two and one for every three enemy aircraft seen, eight at most.
+Bool AIPlayer::spareSentryDrone(const ThingTemplate *unit) const
+{
+	return unit && TheGameLogic->followsAIRules(AI_RULES_SENTRY_DRONE_DETECTORS) &&
+	       strstr(unit->getName().str(), "SentryDrone") && unwantedUnit(unit);
+}
+
 Bool AIPlayer::unwantedUnit(const ThingTemplate *unit) const
 {
 	if (!unit || !TheGameLogic->followsAIRules(AI_RULES_FIELD_FIXES))
@@ -55,6 +61,25 @@ Bool AIPlayer::unwantedUnit(const ThingTemplate *unit) const
 	const Bool terrorist = strstr(unit->getName().str(), "Terrorist") != nullptr;
 	const Bool bus = strstr(unit->getName().str(), "BattleBus") != nullptr;
 	const UnsignedInt now = TheGameLogic->getFrame();
+	if (TheGameLogic->followsAIRules(AI_RULES_SENTRY_DRONE_DETECTORS) && strstr(unit->getName().str(), "SentryDrone"))
+	{
+		Bool stealthEnemy = FALSE;
+		for (Int i = 0; ThePlayerList && i < ThePlayerList->getPlayerCount() && !stealthEnemy; ++i)
+		{
+			const Player *p = ThePlayerList->getNthPlayer(i);
+			stealthEnemy = p && p != m_player && p->getDefaultTeam() && p->getSide().startsWith("GLA") &&
+			               m_player->getRelationship(p->getDefaultTeam()) == ENEMIES;
+		}
+		Int count = 0;
+		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+		{
+			if (o->getControllingPlayer() != m_player || o->isEffectivelyDead()) continue;
+			if (o->getTemplate() == unit) ++count;
+			if (const auto *production = o->getProductionUpdateInterface())
+				count += production->countUnitTypeInQueue(unit);
+		}
+		return count >= (stealthEnemy ? 2 : 0);
+	}
 	if (smartRules && (bus || (now >= 600u * LOGICFRAMES_PER_SECOND && (technical || terrorist))))
 	{
 		if (!bus && (!m_baseCenterSet || !demolitionTarget(m_baseCenter))) return TRUE;
@@ -615,20 +640,26 @@ Bool AIPlayer::planRaptorVolley(Object **flight, Int ready, Object **aa, Int gun
 
 	Object *targets[fullGunList];
 	Int count = 0;
+	const Bool massed = TheGameLogic->followsAIRules(AI_RULES_MASSED_WING);
 	for (Int i = 0; i < guns; ++i)
 	{
 		Object *gun = aa[i];
 		Bool inbound = FALSE;
 		for (Int j = 0; j < missionCount; ++j)
 			inbound |= missions[j] == gun->getID();
-		if (inbound || !gun->isKindOf(KINDOF_VEHICLE) || gun->isContained() || TheGameLogic->isNoRushProtected(gun, m_player) ||
+		const Bool post = massed && gun->isKindOf(KINDOF_STRUCTURE);
+		if (inbound || (!gun->isKindOf(KINDOF_VEHICLE) && !post) || gun->isContained() || TheGameLogic->isNoRushProtected(gun, m_player) ||
 		    jets[0]->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, gun, CMD_FROM_AI) < ATTACKRESULT_POSSIBLE_AFTER_MOVING)
 			continue;
-		Int at = count++;
-		const Real distance = wingDist(*gun->getPosition(), rally);
-		for (; at > 0 && wingDist(*targets[at - 1]->getPosition(), rally) > distance; --at)
-			targets[at] = targets[at - 1];
-		targets[at] = gun;
+		// A Gattling Cannon or Stinger Site outlasts one pair: give it two.
+		for (Int copy = 0; copy < (post ? 2 : 1) && count < fullGunList; ++copy)
+		{
+			Int at = count++;
+			const Real distance = wingDist(*gun->getPosition(), rally);
+			for (; at > 0 && wingDist(*targets[at - 1]->getPosition(), rally) > distance; --at)
+				targets[at] = targets[at - 1];
+			targets[at] = gun;
+		}
 	}
 	if (count > maxRaptorPairs)
 		count = maxRaptorPairs;
@@ -645,7 +676,7 @@ Bool AIPlayer::planRaptorVolley(Object **flight, Int ready, Object **aa, Int gun
 			for (Int k = 0; k < count; ++k)
 				struck |= aa[g] == targets[k];
 			// A separate target being attacked is still dangerous until its gun is destroyed.
-			if (TheGameLogic->followsAIRules(AI_RULES_SMART_SORTIES) && aa[g] != target &&
+			if (TheGameLogic->followsAIRules(AI_RULES_SMART_SORTIES) && aa[g] != target && !(massed && struck) &&
 			    wingDist(*target->getPosition(), *aa[g]->getPosition()) < sqr(430.0f)) return TRUE;
 			if (!struck && wingRouteUnsafe(rally, *target->getPosition(), *aa[g]->getPosition(), raptorWing() || TheGameLogic->usesWingRoutes()))
 				return TRUE;

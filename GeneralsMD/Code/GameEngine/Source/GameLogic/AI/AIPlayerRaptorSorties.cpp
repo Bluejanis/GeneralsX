@@ -22,6 +22,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "MaverickAI.h"
+#include "Common/PlayerTemplate.h"
 
 using namespace MaverickAI;
 
@@ -65,10 +66,36 @@ Bool AIPlayer::wingEmergency()
 	};
 	const Bool covered = threatened(at);
 	Int sent = 0;
+	// The base is lost to the tunnel anyway if nobody answers it: strike guns and exit together, whatever it costs.
+	std::vector<Object *> exitGuns;
+	Int armed = 0;
+	Bool storm = FALSE;
+	if (covered && TheGameLogic->followsAIRules(AI_RULES_MASSED_WING))
+	{
+		for (Object *gun : guns) if (wingDist(at, *gun->getPosition()) < sqr(450.0f)) exitGuns.push_back(gun);
+		for (Object *jet : jets)
+		{
+			const Weapon *weapon = jet->getCurrentWeapon();
+			const BodyModuleInterface *body = jet->getBodyModule();
+			armed += weapon && weapon->getRemainingAmmo() && body && body->getHealth() >= body->getMaxHealth() / 2;
+		}
+		storm = armed >= max(6, 2 * (Int)exitGuns.size());
+	}
 	for (Object *jet : jets)
 	{
 		AIUpdateInterface *ai = jet->getAI();
 		const Weapon *weapon = jet->getCurrentWeapon();
+		if (storm && weapon && weapon->getRemainingAmmo())
+		{
+			const BodyModuleInterface *body = jet->getBodyModule();
+			if (body && body->getHealth() >= body->getMaxHealth() / 2)
+			{
+				Object *victim = sent < 2 * (Int)exitGuns.size() ? exitGuns[sent / 2] : exit;
+				++sent;
+				if (ai->getCurrentVictim() != victim) ai->aiAttackObject(victim, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+				continue;
+			}
+		}
 		Bool safe = !covered;
 		for (Object *gun : guns)
 			if (wingRouteUnsafe(*jet->getPosition(), at, *gun->getPosition(), TRUE)) safe = FALSE;
@@ -103,7 +130,7 @@ Bool AIPlayer::wingEmergency()
 		}
 	}
 	if (TheGlobalData->m_aiTrace && TheGameLogic->getFrame() % LOGICFRAMES_PER_SECOND == 0) printf("GX_EMERGENCY_TUNNEL %u %d %d %d %d\n", TheGameLogic->getFrame(), m_player->getPlayerIndex(), int(exit->getID()), int(covered), sent);
-	m_strategy = covered ? "Evacuating airfield" : "Emergency tunnel strike";
+	m_strategy = storm ? "Tunnel strike at any cost" : covered ? "Evacuating airfield" : "Emergency tunnel strike";
 	return TRUE;
 }
 
@@ -258,6 +285,10 @@ void AIPlayer::wingSorties()
 		if (!armed || ai->isAttacking() || ai->getCurrentVictim() || o->getID() == m_wingPartner || waitsForVolley(o->getID()))
 			continue;
 		auto body = o->getBodyModule();
+		// A jet parked on its airfield is repaired there: let it finish before the next sortie.
+		if (body && TheGameLogic->followsAIRules(AI_RULES_MASSED_WING) && !o->isAirborneTarget() &&
+		    body->getHealth() < body->getMaxHealth() * 0.7f)
+			continue;
 		if (body && body->getHealth() < body->getMaxHealth() * (smart ? 0.30f : (formation ? 0.87f : (isRushAI() ? 0.37f : 0.58f))))
 		{
 			if (pulse && o->isAirborneTarget())
@@ -471,6 +502,45 @@ void AIPlayer::wingSorties()
 			missions[missionCount++] = ally->getAI()->getCurrentVictim()->getID();
 	}
 
+	if (TheGameLogic->followsAIRules(AI_RULES_ALLY_BEACONS) && ready >= 2 && ThePlayerList)
+	{
+		Object *pinged = nullptr;
+		Real nearest = sqr(160.0f);
+		for (Object *beacon = TheGameLogic->getFirstObject(); beacon; beacon = beacon->getNextObject())
+		{
+			Player *owner = beacon->getControllingPlayer();
+			if (!owner || owner == m_player || !owner->getPlayerTemplate() || !owner->getDefaultTeam() ||
+			    m_player->getRelationship(owner->getDefaultTeam()) != ALLIES ||
+			    beacon->getTemplate()->getName() != owner->getPlayerTemplate()->getBeaconTemplate())
+				continue;
+			for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+			{
+				if (o->isEffectivelyDead() || o->isContained() || m_player->getRelationship(o->getTeam()) != ENEMIES ||
+				    (!o->isKindOf(KINDOF_STRUCTURE) && !o->isKindOf(KINDOF_VEHICLE)) || o->isKindOf(KINDOF_AIRCRAFT) ||
+				    !maverickKnowsAbout(o, m_player->getPlayerIndex()) ||
+				    flight[0]->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, o, CMD_FROM_AI) < ATTACKRESULT_POSSIBLE_AFTER_MOVING)
+					continue;
+				const Real d = wingDist(*o->getPosition(), *beacon->getPosition());
+				if (d < nearest) { nearest = d; pinged = o; }
+			}
+		}
+		const Int need = pinged && pinged->isKindOf(KINDOF_STRUCTURE) ? 4 : 2;
+		Int inbound = 0;
+		for (Int j = 0; pinged && j < missionCount; ++j)
+			inbound += missions[j] == pinged->getID();
+		if (pinged && inbound < need)
+		{
+			const Int send = min(ready, need - inbound);
+			for (Int i = 0; i < send; ++i)
+				flight[i]->getAI()->aiAttackObject(pinged, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
+			if (TheGlobalData->m_aiTrace)
+				printf("GX_BEACON_STRIKE %u %d %d %s %d\n", now, m_player->getPlayerIndex(), int(pinged->getID()),
+				       pinged->getTemplate()->getName().str(), send);
+			m_wingNext = now + 4 * second;
+			m_strategy = "Ally's beacon";
+			return;
+		}
+	}
 	if (volleys && support && planRaptorVolley(flight, ready, aa, guns, missions, missionCount))
 		return;
 

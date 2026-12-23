@@ -3448,6 +3448,22 @@ static Bool preserveInfantryCapture(Object *unit, CommandSourceType source, cons
 	if (!target || target->isEffectivelyDead() || target->getControllingPlayer() == unit->getControllingPlayer() ||
 	    (attackTarget && attackTarget != target))
 		return FALSE;
+	if (TheGameLogic->followsAIRules(AI_RULES_CAPTURE_YIELDS_UNDER_FIRE))
+	{
+		const BodyModuleInterface *body = unit->getBodyModule();
+		const UnsignedInt *hit = body ? body->getLastDamageTimestamp() : nullptr;
+		const DamageInfo *info = body ? body->getLastDamageInfo() : nullptr;
+		const Object *source = info ? TheGameLogic->findObjectByID(info->in.m_sourceID) : nullptr;
+		if (hit && *hit + 2 * LOGICFRAMES_PER_SECOND >= TheGameLogic->getFrame() && source &&
+		    unit->getRelationship(source) == ENEMIES &&
+		    (!unit->testStatus(OBJECT_STATUS_IS_USING_ABILITY) || body->getHealth() < body->getMaxHealth() / 2))
+		{
+			if (TheGlobalData->m_aiTrace)
+				printf("GX_CAPTURE_YIELD %u %d %d %d\n", TheGameLogic->getFrame(),
+				       unit->getControllingPlayer()->getPlayerIndex(), int(unit->getID()), int(target->getID()));
+			return FALSE;
+		}
+	}
 	// Sample once per second rather than filling the log with repeated team orders.
 	if (TheGlobalData->m_aiTrace && TheGameLogic->getFrame() % LOGICFRAMES_PER_SECOND == 0)
 		printf("GX_CAPTURE_OVERRIDE %u %d %d %d %s\n", TheGameLogic->getFrame(),

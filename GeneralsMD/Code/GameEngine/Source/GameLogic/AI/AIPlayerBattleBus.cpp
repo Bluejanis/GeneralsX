@@ -385,3 +385,71 @@ void AIPlayer::doSalvage()
 			printf("GX_SALVAGE %u %d %d %s %.0f %.0f\n", now, me, int(fetcher[c]->getID()), fetcher[c]->getTemplate()->getName().str(), at.x, at.y);
 	}
 }
+
+// Money crates on the map and supply crates that missed a drop zone are free money for whoever drives over them.
+void AIPlayer::fetchCrates()
+{
+	if (!TheGameLogic->followsAIRules(AI_RULES_FETCH_CRATES) || !m_baseCenterSet)
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if ((now + 11 * m_player->getPlayerIndex()) % (2 * LOGICFRAMES_PER_SECOND) != 0)
+		return;
+	const Int me = m_player->getPlayerIndex();
+	Object *crates[16];
+	Int numCrates = 0;
+	Region3D extent;
+	TheTerrainLogic->getExtent(&extent);
+	for (Object *o = TheGameLogic->getFirstObject(); o && numCrates < 16; o = o->getNextObject())
+	{
+		if (o->isDestroyed() || !o->isKindOf(KINDOF_CRATE) || strstr(o->getTemplate()->getName().str(), "SalvageCrate") ||
+		    !maverickKnowsAbout(o, me))
+			continue;
+		// Supply crates fall from beyond the map edge: only one lying on the ground inside the map.
+		const Coord3D *p = o->getPosition();
+		if (p->x < extent.lo.x + 30.0f || p->x > extent.hi.x - 30.0f || p->y < extent.lo.y + 30.0f || p->y > extent.hi.y - 30.0f ||
+		    p->z > TheTerrainLogic->getGroundHeight(p->x, p->y) + 5.0f)
+			continue;
+		Real ours, theirs;
+		localGroundPower(m_player, *o->getPosition(), 450.0f, &ours, &theirs);
+		if (theirs <= 0.0f)
+			crates[numCrates++] = o;
+	}
+	if (numCrates == 0)
+		return;
+	Object *fetcher[16] = {};
+	Real fetchDist[16];
+	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+	{
+		if (o->getControllingPlayer() != m_player || o->isEffectivelyDead() || o->isContained() || !o->getAI() ||
+		    (!o->isKindOf(KINDOF_VEHICLE) && !o->isKindOf(KINDOF_INFANTRY)) || o->isKindOf(KINDOF_AIRCRAFT) ||
+		    o->isKindOf(KINDOF_DOZER) || o->isKindOf(KINDOF_HARVESTER) || o->isKindOf(KINDOF_DRONE) || isOilCapturer(o->getID()) ||
+		    o->getID() == m_capturerID || isRadarVan(o->getTemplate()))
+			continue;
+		AIUpdateInterface *ai = o->getAI();
+		for (Int c = 0; c < numCrates; ++c)
+		{
+			const Real d = wingDist(*crates[c]->getPosition(), *o->getPosition());
+			if (ai->isMoving() && wingDist(*ai->getGoalPosition(), *crates[c]->getPosition()) < sqr(30.0f))
+			{
+				fetcher[c] = o;
+				fetchDist[c] = -1.0f;
+				continue;
+			}
+			if (!ai->isIdle() || d > sqr(1500.0f) || (fetcher[c] && (fetchDist[c] < 0.0f || d >= fetchDist[c])) ||
+			    !TheAI->pathfinder()->clientSafeQuickDoesPathExist(ai->getLocomotorSet(), o->getPosition(), crates[c]->getPosition()))
+				continue;
+			fetcher[c] = o;
+			fetchDist[c] = d;
+		}
+	}
+	for (Int c = 0; c < numCrates; ++c)
+	{
+		if (!fetcher[c] || fetchDist[c] < 0.0f)
+			continue;
+		Coord3D at = *crates[c]->getPosition();
+		fetcher[c]->getAI()->aiMoveToPosition(&at, CMD_FROM_AI);
+		if (TheGlobalData->m_aiTrace)
+			printf("GX_CRATE_FETCH %u %d %d %s %s %.0f %.0f\n", now, me, int(fetcher[c]->getID()), fetcher[c]->getTemplate()->getName().str(),
+			       crates[c]->getTemplate()->getName().str(), at.x, at.y);
+	}
+}

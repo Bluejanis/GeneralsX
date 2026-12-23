@@ -2241,6 +2241,20 @@ void ScriptActions::doPlayerSellEverything(const AsciiString& playerName)
 	if (!pPlayer) {
 		return;
 	}
+	// GeneralsX @feature ClaudeCode 22/12/2026 Without cheats an AI is often below $2000 before its first supply
+	// building is up, which its own "Sell off" script takes for a lost cause. It sells only when it can no longer build.
+	if (TheGameLogic->followsAIRules(AI_RULES_NO_CHEATS_KEEP_BASE) && !pPlayer->allowsAICheats() &&
+	    TheScriptEngine->getCurrentPlayer() == pPlayer &&
+	    pPlayer->countObjects(MAKE_KINDOF_MASK(KINDOF_COMMANDCENTER), KINDOFMASK_NONE) +
+	    pPlayer->countObjects(MAKE_KINDOF_MASK(KINDOF_DOZER), KINDOFMASK_NONE) > 0)
+	{
+		if (TheGlobalData->m_aiTrace)
+		{
+			extern const char *g_gxRunningScript;
+			printf("GX_NO_CHEATS %u %d sell 0 %s\n", TheGameLogic->getFrame(), pPlayer->getPlayerIndex(), g_gxRunningScript);
+		}
+		return;
+	}
 	pPlayer->sellEverythingUnderTheSun();
 }
 

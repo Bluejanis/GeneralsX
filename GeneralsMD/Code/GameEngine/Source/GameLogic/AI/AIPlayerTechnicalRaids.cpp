@@ -499,6 +499,39 @@ void AIPlayer::doTechnicalRaids()
 			if ((wingFinished(e) || (recon && !e->isEffectivelyDead())) && m_player->getRelationship(e->getTeam()) == ENEMIES &&
 			    maverickKnowsAbout(e, me) && isRaidDefense(e))
 				defenses.push_back({*e->getPosition(), max(200.0f, maverickTemplateMaxWeaponRange(e->getTemplate())) + 100.0f});
+	// A gun that is never seen, such as a Stinger Site in the fog, still marks
+	// the place where it hit a car. Keep clear of that place for two minutes.
+	const Bool hitMemory = TheGameLogic->followsAIRules(AI_RULES_RAID_HIT_MEMORY);
+	if (hitMemory && safeRaids)
+	{
+		for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
+		{
+			if (o->getTeam() != own || o->isEffectivelyDead() || !isTechnical(o) || wingDist(*o->getPosition(), m_baseCenter) < homeSqr) continue;
+			const BodyModuleInterface *body = o->getBodyModule();
+			const UnsignedInt *hit = body ? body->getLastDamageTimestamp() : nullptr;
+			const DamageInfo *info = body ? body->getLastDamageInfo() : nullptr;
+			const Object *source = info ? TheGameLogic->findObjectByID(info->in.m_sourceID) : nullptr;
+			if (!hit || *hit + second < now || !source || m_player->getRelationship(source->getTeam()) != ENEMIES) continue;
+			// Only a gun that stays put: a building, or soldiers inside one like a Stinger Site's.
+			const Object *post = source->getContainedBy() ? source->getContainedBy() : source;
+			if (!post->isKindOf(KINDOF_STRUCTURE)) continue;
+			FootVisit *oldest = &m_raidHitSpots[0];
+			Bool known = FALSE;
+			for (FootVisit &spot : m_raidHitSpots)
+			{
+				if (spot.frame && wingDist(spot.point, *o->getPosition()) < sqr(200.0f)) { spot.frame = now; known = TRUE; }
+				if (spot.frame < oldest->frame) oldest = &spot;
+			}
+			if (!known)
+			{
+				oldest->point = *o->getPosition(); oldest->frame = now;
+				if (TheGlobalData->m_aiTrace)
+					printf("GX_RAID_HIT_SPOT %u %d %d %.0f %.0f\n", now, me, int(o->getID()), oldest->point.x, oldest->point.y);
+			}
+		}
+		for (const FootVisit &spot : m_raidHitSpots)
+			if (spot.frame && now - spot.frame < 120u * second) defenses.push_back({spot.point, 350.0f});
+	}
 	auto safeLeg = [&](const Coord3D &from, const Coord3D &to) {
 		if (!safeRaids) return TRUE;
 		const Real dx = to.x - from.x, dy = to.y - from.y, lenSq = dx * dx + dy * dy;
@@ -1226,6 +1259,17 @@ void AIPlayer::doTechnicalRaids()
 		     ai->getGoalPosition() && wingDist(*ai->getGoalPosition(), m_baseCenter) >= homeSqr);
 		if (home && aboard < o->getContain()->getContainMax() && (fast ? !departing : !(aboard > 0 && ai->isMoving())))
 		{
+			// A badly damaged car would only carry its crew to their deaths.
+			const BodyModuleInterface *body = o->getBodyModule();
+			if (hitMemory && body && body->getHealth() < 0.6f * body->getMaxHealth())
+			{
+				if (aboard > 0 && ai->isIdle())
+				{
+					ai->aiEvacuate(FALSE, CMD_FROM_AI);
+					if (TheGlobalData->m_aiTrace) printf("GX_RAID_DAMAGED_HOME %u %d %d %d\n", now, me, int(o->getID()), aboard);
+				}
+				continue;
+			}
 			if (!ride || aboard > riding)
 			{
 				ride = o;

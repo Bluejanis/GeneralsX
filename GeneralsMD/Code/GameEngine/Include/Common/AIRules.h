@@ -126,5 +126,59 @@ enum AIRules
 	// also for power plants, and use Control Rods and Overcharge. A sold Command Center comes back once a general's
 	// power that is fired from it has been bought.
 	AI_RULES_INCOME_WITH_ARMY,
-	AI_RULES_CURRENT = AI_RULES_INCOME_WITH_ARMY
+	// GeneralsX @feature ClaudeCode 22/12/2026 Codex: walking Hijackers died near USA bases to Sentry Drones they cannot
+	// see. A Hijacker that finds itself revealed near an enemy base backs off to where it was last hidden and keeps
+	// clear of that spot for a while.
+	AI_RULES_HIJACK_REVEALED_RETREAT,
+	// GeneralsX @feature ClaudeCode 22/12/2026 Long games without cheats: EA's "Sell off" skirmish script sold the whole
+	// base of an AI that dipped below $2000 before its first supply building, which the refused "cover bug" money had
+	// always prevented. An AI without cheats keeps its base while it can still build.
+	AI_RULES_NO_CHEATS_KEEP_BASE,
+	// GeneralsX @feature ClaudeCode 22/12/2026 Codex: Technical raids into GLA bases on Tournament Island never got their
+	// crew out. A car shot at by an unseen Stinger Site escaped, then set out again past the same site at a fifth of its
+	// health. A raid now keeps clear of where a car was hit, and a badly damaged car lets its crew out at home.
+	AI_RULES_RAID_HIT_MEMORY,
+	// GeneralsX @feature ClaudeCode 22/12/2026 Long games: a Rush GLA lost its Barracks and Arms Dealer, its build list
+	// had no rebuilds left, and it banked $126k with 18 workers for 22 minutes. With money and a builder, a lost
+	// Barracks or War Factory is laid out again.
+	AI_RULES_REBUILD_PRODUCTION,
+	// GeneralsX @feature ClaudeCode 22/12/2026 Janis's Hostile Dawn game: both pocket Air Forces (Raptor wing, no ground
+	// production) filled six airfields and then banked $95k and $111k while Quad Cannons kept the Raptors away. With
+	// $20k to spare the pocket also builds a War Factory and trains ground units, and from $40k a second superweapon.
+	AI_RULES_AIR_WING_SURPLUS,
+	// GeneralsX @feature ClaudeCode 22/12/2026 Janis's Defcon game: Red Guards walking to an Oil Refinery held their
+	// capture order for up to two minutes, ignoring their team's attack orders, and died to Janis's units without
+	// shooting back. A soldier shot at by an enemy in the last two seconds now follows its team again while it is
+	// still walking to the building, or once it is below half health.
+	AI_RULES_CAPTURE_YIELDS_UNDER_FIRE,
+	// GeneralsX @feature ClaudeCode 22/12/2026 Sentry Drones were about a fifth of all USA vehicle losses in long Defcon
+	// games: cheap and listed as an infantry counter, but weak. Their real use is seeing stealth units, which is what
+	// stopped walking Hijackers. USA keeps at most two, and only while a GLA player is an enemy; a team slot that asks
+	// for another trains a Humvee instead.
+	AI_RULES_SENTRY_DRONE_DETECTORS,
+	// GeneralsX @feature ClaudeCode 22/12/2026 Janis's Hostile Dawn game: China sent a Red Guard 1800 away to the derrick
+	// beside Janis's base while nearer ones were free, then three more after it. The nearest-tech search for the base's
+	// capturer now skips buildings closer to an enemy start than to ours.
+	AI_RULES_CAPTURE_OWN_SIDE,
+	// GeneralsX @feature ClaudeCode 22/12/2026 Janis's Hostile Dawn game, Air Force wings:
+	// - A Sneak Attack tunnel opened in the enemy Air Force's base with Quad Cannons beside the exit; it only evacuated
+	//   for 207 s and then lost ~25 Raptors anyway. With at least six armed jets, and two for every gun near the exit,
+	//   the whole wing now strikes the guns and the exit at once.
+	// - Volleys were two or three pairs on mobile guns only. Stationary Gattling Cannons and Stinger Sites are volley
+	//   targets now (two pairs each), and a gun beside another one is safe to strike when that one is struck too.
+	// - A jet parked below 70% health waits for the airfield's repair before its next sortie.
+	AI_RULES_MASSED_WING,
+	// GeneralsX @feature ClaudeCode 22/12/2026 Janis's Hostile Dawn game: China's Nuke Silo and GLA's Scud Storm stood
+	// at the build list's spot toward the front and were destroyed. A superweapon's spot moves behind the base, away
+	// from the enemy starts, when a legal spot exists 120–360 behind the base center.
+	AI_RULES_SHELTERED_SUPERWEAPONS,
+	// GeneralsX @feature ClaudeCode 22/12/2026 Janis's Hostile Dawn game: nobody took the money crates in the middle,
+	// nor the supply crates that missed a USA drop zone, while China and GLA were short of money. An idle ground unit
+	// within 1500 fetches a crate (one each) when no enemy ground strength is known within 450 of it.
+	AI_RULES_FETCH_CRATES,
+	// GeneralsX @feature ClaudeCode 22/12/2026 Janis's Hostile Dawn game: a teammate put a beacon on an enemy tech gun he
+	// wanted gone, and the Air Force ally ignored it. An ally's beacon marks the nearest known enemy building or vehicle
+	// within 160 as the Raptor wing's next target (four jets for a building, two for a vehicle).
+	AI_RULES_ALLY_BEACONS,
+	AI_RULES_CURRENT = AI_RULES_ALLY_BEACONS
 };

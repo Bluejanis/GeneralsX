@@ -5767,6 +5767,11 @@ void Object::doCommandButton( const CommandButton *commandButton, CommandSourceT
 			case GUI_COMMAND_DOZER_CONSTRUCT: {
 				const ThingTemplate *tt = commandButton->getThingTemplate();
 				ProductionUpdateInterface *pu = this->getProductionUpdateInterface();
+				// GeneralsX @tweak ClaudeCode 22/12/2026 Skirmish scripts press the Sentry Drone button directly.
+				const AIPlayer *computer = cmdSource == CMD_FROM_SCRIPT && getControllingPlayer() ?
+					getControllingPlayer()->getComputerController() : nullptr;
+				if (computer && computer->spareSentryDrone(tt))
+					return;
 				if (pu && tt) {
 					pu->queueCreateUnit( tt, pu->requestUniqueUnitID());
 					return;

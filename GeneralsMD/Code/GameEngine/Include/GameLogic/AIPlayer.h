@@ -198,6 +198,10 @@ public:
 	Bool holdsSneakAttack() const { return m_sneakLoading; }
 	Bool reservesSatellite(UnsignedInt frame) const { return (isWingPocket() || raptorWing()) && (frame < m_wingReserveUntil || frame < m_wingScanUntil); }
 	Bool isWingPocket() const { return m_wingRole == WingPocket; }
+	// A pocket Air Force with money its Raptor wing cannot use also builds ground units.
+	Bool pocketHasSurplus() const;
+	// A Sentry Drone beyond the stealth detectors the AI wants, also when a skirmish script orders it.
+	Bool spareSentryDrone(const ThingTemplate *unit) const;
 	Bool raptorWing() const { return m_wingRole == WingRaptors; }
 	Bool isRushAI() const { return m_isRushAI; }
 	void setRushAI(Bool isRush) { m_isRushAI = isRush; }
@@ -278,6 +282,7 @@ protected:
 	Bool isPossibleToBuildTeam( TeamPrototype *proto, Bool requireIdleFactory, Bool &needMoney );		///< return true if team can be considered for building
 	Object *buildStructureNow(const ThingTemplate *bldgPlan, BuildListInfo *info );		///< Build a base buiding.
 	Object *buildStructureWithDozer(const ThingTemplate *bldgPlan, BuildListInfo *info );		///< Build a base buiding.
+	void shelterSuperweapon(const ThingTemplate *plan, BuildListInfo *info);	///< Move a superweapon's spot behind the base.
 	void clearTeamsInQueue();			///< Delete all teams in the build queue.
 	void computeCenterAndRadiusOfBase(Coord3D *center, Real *radius);
 	Object *findFactory(const ThingTemplate *thing, Bool busyOK); ///< Find a factory to build a unit.  If force is true, may return a busy factory.
@@ -344,6 +349,7 @@ protected:
 	Bool reservedTechnicalSafety(ObjectID id) const;
 	Bool reservedDemoRaidUnit(ObjectID id) const;
 	void doSalvage();
+	void fetchCrates();
 	Object *demolitionTarget(const Coord3D &from) const;
 public:
 	enum Opening { OPENING_NORMAL, OPENING_HIJACK_RUSH, OPENING_ROCKET_RUSH, OPENING_DEMOLITION_RUSH };
@@ -456,6 +462,12 @@ protected:
 	struct FootVisit { Coord3D point{}; UnsignedInt frame=0; };
 	FootVisit m_earlyFootVisits[4]{};
 	ObjectID m_earlyFootReconActor=INVALID_ID;
+	// Where the walking Hijacker was revealed with enemies near, and how long it keeps backing off.
+	ObjectID m_earlyFootRevealActor=INVALID_ID;
+	UnsignedInt m_earlyFootRetreatUntil=0;
+	FootVisit m_earlyFootRevealed[4]{};
+	// Where raid cars were shot at, kept clear of for a while.
+	FootVisit m_raidHitSpots[6]{};
 
 	ObjectID m_demoContinueRide = INVALID_ID;
 	ObjectID m_demoPreviousTarget = INVALID_ID;

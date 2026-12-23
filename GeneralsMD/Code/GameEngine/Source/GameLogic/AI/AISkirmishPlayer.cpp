@@ -279,7 +279,7 @@ void AISkirmishPlayer::processBaseBuilding()
 			if (bldg) {
 				continue; // already built.
 			}
-			if ((isWingPocket() && (curPlan->isKindOf(KINDOF_FS_WARFACTORY) || (TheGameLogic->usesWingRoutes() && curPlan->isKindOf(KINDOF_FS_BARRACKS)))) || deferBaseDefense(curPlan) || (limitRushFactories && curPlan->isKindOf(KINDOF_FS_WARFACTORY)))
+			if ((isWingPocket() && ((curPlan->isKindOf(KINDOF_FS_WARFACTORY) && !pocketHasSurplus()) || (TheGameLogic->usesWingRoutes() && curPlan->isKindOf(KINDOF_FS_BARRACKS)))) || deferBaseDefense(curPlan) || (limitRushFactories && curPlan->isKindOf(KINDOF_FS_WARFACTORY)))
 				continue;
 			if (curPlan->isKindOf(KINDOF_FS_BASE_DEFENSE) && !m_player->getSide().startsWith("GLA") &&
 			    !wingDefenseSite(*info->getLocation()))
@@ -362,6 +362,8 @@ void AISkirmishPlayer::processBaseBuilding()
 		if (bldgPlan && bldgInfo) {
 #ifdef USE_DOZER
 			// dozer-construct the building
+			if (TheGameLogic->followsAIRules(AI_RULES_SHELTERED_SUPERWEAPONS) && bldgPlan->isKindOf(KINDOF_FS_SUPERWEAPON))
+				shelterSuperweapon(bldgPlan, bldgInfo);
 			bldg = buildStructureWithDozer(bldgPlan, bldgInfo);
 			// store the object with the build order
 			if (bldg)
@@ -448,6 +450,8 @@ Bool AISkirmishPlayer::startTraining( WorkOrder *order, Bool busyOK, AsciiString
 	if (enoughWingAA(order->m_thing) || unwantedUnit(order->m_thing))
 	{
 		order->m_numRequired = order->m_numCompleted;
+		if (TheGameLogic->followsAIRules(AI_RULES_SENTRY_DRONE_DETECTORS) && strstr(order->m_thing->getName().str(), "SentryDrone"))
+			queueRushUnit("VehicleHumvee");
 		return FALSE;
 	}
 	if (preferGattling(order->m_thing))

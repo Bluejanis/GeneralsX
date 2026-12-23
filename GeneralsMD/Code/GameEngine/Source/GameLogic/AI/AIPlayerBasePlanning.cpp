@@ -152,6 +152,56 @@ void AIPlayer::buildSpecificBuildingNearPosition(const AsciiString &thingName, c
 
 }
 
+void AIPlayer::shelterSuperweapon(const ThingTemplate *plan, BuildListInfo *info)
+{
+	if (!m_baseCenterSet || !ThePlayerList || !plan || !info)
+		return;
+	Real awayX = 0, awayY = 0;
+	for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
+	{
+		Player *p = ThePlayerList->getNthPlayer(i);
+		Coord3D start;
+		if (p == m_player || !p->isPlayableSide() || !p->isPlayerActive() || !p->getDefaultTeam() ||
+		    m_player->getRelationship(p->getDefaultTeam()) != ENEMIES || !maverickStartPositionLoc(p->getMpStartIndex(), &start))
+			continue;
+		const Real dx = m_baseCenter.x - start.x, dy = m_baseCenter.y - start.y;
+		const Real len = WWMath::Sqrtf(dx * dx + dy * dy);
+		if (len > 1.0f) { awayX += dx / len; awayY += dy / len; }
+	}
+	const Real len = WWMath::Sqrtf(awayX * awayX + awayY * awayY);
+	if (len < 0.01f)
+		return;
+	awayX /= len; awayY /= len;
+	const Coord3D *spot = info->getLocation();
+	// Already behind the base center.
+	if ((spot->x - m_baseCenter.x) * awayX + (spot->y - m_baseCenter.y) * awayY >= 120.0f)
+		return;
+	static const Real turns[] = { 0.0f, 0.44f, -0.44f, 0.87f, -0.87f, 1.31f, -1.31f };
+	for (Real distance = 360.0f; distance >= 120.0f; distance -= 40.0f)
+	{
+		for (Real turn : turns)
+		{
+			const Real c = WWMath::Cos(turn), s = WWMath::Sin(turn);
+			Coord3D pos;
+			pos.x = m_baseCenter.x + (awayX * c - awayY * s) * distance;
+			pos.y = m_baseCenter.y + (awayX * s + awayY * c) * distance;
+			pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
+			if (TheBuildAssistant->isLocationLegalToBuild(&pos, plan, info->getAngle(),
+			        BuildAssistant::CLEAR_PATH | BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP,
+			        nullptr, m_player) != LBC_OK)
+				continue;
+			TheTerrainVisual->removeAllBibs();
+			if (TheGlobalData->m_aiTrace)
+				printf("GX_SUPERWEAPON_SPOT %u %d %s %.0f %.0f -> %.0f %.0f\n", TheGameLogic->getFrame(), m_player->getPlayerIndex(),
+				       plan->getName().str(), spot->x, spot->y, pos.x, pos.y);
+			pos.z = 0; // Build list locations are ground relative.
+			info->setLocation(pos);
+			return;
+		}
+	}
+	TheTerrainVisual->removeAllBibs();
+}
+
 Bool AIPlayer::hasRadarVanOrOrder(const ThingTemplate *unit) const
 {
 	if (!unit || !isRadarVan(unit) || !isMaverickAI() ||

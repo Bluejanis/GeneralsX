@@ -183,6 +183,13 @@ void AIPlayer::addBusyBuilder()
 }
 
 
+Bool AIPlayer::pocketHasSurplus() const
+{
+	return TheGameLogic->followsAIRules(AI_RULES_AIR_WING_SURPLUS) && m_wingRole == WingPocket &&
+	    !TheGameLogic->isInSinglePlayerGame() && !TheGameLogic->isNoRushEconomyPhase() &&
+	    m_player->getMoney()->countMoney() >= 20000;
+}
+
 void AIPlayer::doAdaptiveEconomy()
 {
 	if( m_player == nullptr || !m_player->isPlayableSide() )
@@ -301,6 +308,18 @@ void AIPlayer::doAdaptiveEconomy()
 			queueRushStructure(KINDOF_FS_BARRACKS, 2);
 	}
 
+	// GeneralsX @feature ClaudeCode 22/12/2026 A destroyed Barracks or War Factory comes back once the build list
+	// has no rebuilds left for it, as a human would put it down again.
+	if (TheGameLogic->followsAIRules(AI_RULES_REBUILD_PRODUCTION) && adaptive && (isMaverickAI() || isRushAI()) &&
+	    m_wingRole != WingPocket && !TheGameLogic->isInSinglePlayerGame() && !TheGameLogic->isNoRushEconomyPhase() &&
+	    TheGameLogic->getFrame() >= 180u * LOGICFRAMES_PER_SECOND && cashOnHand >= 3000)
+	{
+		if (m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_BARRACKS), KINDOFMASK_NONE) == 0)
+			queueRushStructure(KINDOF_FS_BARRACKS, 1);
+		else if (cashOnHand >= 5000 && m_player->countObjects(MAKE_KINDOF_MASK(KINDOF_FS_WARFACTORY), KINDOFMASK_NONE) == 0)
+			queueRushStructure(KINDOF_FS_WARFACTORY, 1);
+	}
+
 	if( !TheGameLogic->isInSinglePlayerGame() && !isSavingForSupplyCenter() && isOutOfSupplies() )
 		queueNextSupplyCenter();
 	if( isSavingForSupplyCenter() )
@@ -324,6 +343,15 @@ void AIPlayer::doAdaptiveEconomy()
 	if (withArmy)
 		m_incomeHold = powerPlantHold() + hqHold;
 	addBusyBuilder();
+	if (pocketHasSurplus())
+	{
+		m_strategy = "Spending surplus";
+		queueRushStructure(KINDOF_FS_WARFACTORY, cashOnHand >= 50000 ? 2 : 1);
+		if (cashOnHand >= 40000)
+			queueRushStructure(KINDOF_FS_SUPERWEAPON, 2);
+		trainCounters(max(m_incomeHold, 10000));
+		return;
+	}
 	if (m_wingRole==WingPocket) return;
 	if (adaptive && (isMaverickAI() || preparingArmy()))
 	{

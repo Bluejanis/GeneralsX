@@ -417,6 +417,7 @@ Bool AIPlayer::doOpeningHijack(Object *thief)
 	const Bool alternate=TheGameLogic->followsAIRules(AI_RULES_HIJACK_ALT_APPROACH);
 	const Bool precise=TheGameLogic->followsAIRules(AI_RULES_HIJACK_DETECTOR_ROUTE);
 	const Bool fresh=TheGameLogic->followsAIRules(AI_RULES_HIJACK_FRESH_RECON);
+	const Bool backOff=TheGameLogic->followsAIRules(AI_RULES_HIJACK_REVEALED_RETREAT);
 	if (track && m_earlyFootTrackActor!=thief->getID())
 	{
 		m_earlyFootTrackActor=thief->getID();m_earlyFootTrackTarget=INVALID_ID;m_earlyFootSeenFrame=0;
@@ -445,6 +446,63 @@ Bool AIPlayer::doOpeningHijack(Object *thief)
 			circles.push_back({*o->getPosition(),radius+10.0f});
 			if (TheGlobalData->m_aiTrace && now% (5u*LOGICFRAMES_PER_SECOND)<LOGICFRAMES_PER_SECOND && wingDist(from,*o->getPosition())<sqr(radius+350.0f))
 				printf("GX_FOOT_HIJACK_DETECTOR %u %d %d %d %.0f %.1f\n",now,me,int(thief->getID()),int(o->getID()),radius,WWMath::Sqrtf(wingDist(from,*o->getPosition())));
+		}
+	}
+	// Stealthed Sentry Drones reveal the Hijacker without ever being seen. Its
+	// owner does see that the Hijacker is revealed, so with an armed enemy in
+	// sight it backs away for a few seconds and avoids that spot for a while.
+	if (backOff)
+	{
+		if (m_earlyFootRevealActor!=thief->getID())
+		{
+			m_earlyFootRevealActor=thief->getID();m_earlyFootRetreatUntil=0;
+			for (FootVisit &spot:m_earlyFootRevealed) spot={};
+		}
+		for (const FootVisit &spot:m_earlyFootRevealed)
+			if (spot.frame && now-spot.frame<40u*LOGICFRAMES_PER_SECOND) circles.push_back({spot.point,260.0f});
+		if (now<m_earlyFootRetreatUntil && wingDist(from,m_earlyFootGoal)>sqr(60.0f))
+		{
+			if (!ai->isMoving()) {ai->aiIdle(CMD_FROM_AI);ai->aiMoveToPosition(&m_earlyFootGoal,CMD_FROM_AI);}
+			return TRUE;
+		}
+		const Object *grab=ai->getEnterTarget();
+		const Bool grabbing=grab && wingDist(from,*grab->getPosition())<sqr(110.0f);
+		const Object *threat=nullptr;Real threatDist=sqr(350.0f);
+		if (thief->testStatus(OBJECT_STATUS_DETECTED) && !grabbing)
+			for (Object *o=TheGameLogic->getFirstObject();o;o=o->getNextObject())
+			{
+				// A Spy Drone passing with nobody near is no reason to give up a capture.
+				if (o->isEffectivelyDead() || !o->isKindOf(KINDOF_CAN_ATTACK) || o->isKindOf(KINDOF_DOZER) || o->isKindOf(KINDOF_HARVESTER) ||
+				    m_player->getRelationship(o->getTeam())!=ENEMIES || !maverickKnowsAbout(o,me)) continue;
+				const Real d=wingDist(from,*o->getPosition());
+				if (d<threatDist) {threatDist=d;threat=o;}
+			}
+		if (threat)
+		{
+			FootVisit *oldest=&m_earlyFootRevealed[0];Bool known=FALSE;
+			for (FootVisit &spot:m_earlyFootRevealed)
+			{
+				if (spot.frame && now-spot.frame<40u*LOGICFRAMES_PER_SECOND && wingDist(spot.point,from)<sqr(150.0f)) known=TRUE;
+				if (spot.frame<oldest->frame) oldest=&spot;
+			}
+			if (!known) {oldest->point=from;oldest->frame=now;circles.push_back({from,260.0f});}
+			const Real away=WWMath::Atan2f(from.y-threat->getPosition()->y,from.x-threat->getPosition()->x);
+			for (Real turn:{0.0f,PI/4.0f,-PI/4.0f,PI/2.0f,-PI/2.0f})
+			{
+				Coord3D retreat={from.x+320.0f*Cos(away+turn),from.y+320.0f*Sin(away+turn),0};
+				if (!onMap(retreat)) continue;
+				retreat.z=TheTerrainLogic->getGroundHeight(retreat.x,retreat.y);
+				const Coord3D wanted=retreat;
+				if (!TheAI->pathfinder()->adjustToPossibleDestination(thief,ai->getLocomotorSet(),&retreat) ||
+				    wingDist(retreat,wanted)>sqr(120.0f)) continue;
+				ai->aiIdle(CMD_FROM_AI);ai->aiMoveToPosition(&retreat,CMD_FROM_AI);
+				m_earlyFootGoal=retreat;m_earlyFootProgressPos=from;m_earlyFootProgressFrame=now;
+				m_earlyFootRetreatUntil=now+8u*LOGICFRAMES_PER_SECOND;
+				if (TheGlobalData->m_aiTrace)
+					printf("GX_FOOT_HIJACK_REVEALED %u %d %d %.0f %.0f from %s to %.0f %.0f\n",now,me,int(thief->getID()),from.x,from.y,
+					    threat->getTemplate()->getName().str(),retreat.x,retreat.y);
+				return TRUE;
+			}
 		}
 	}
 	auto nearDetector=[&](const Coord3D &p) {
