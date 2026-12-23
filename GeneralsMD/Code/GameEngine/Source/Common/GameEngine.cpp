@@ -91,9 +91,7 @@
 #include "GameClient/FXList.h"
 #include "GameClient/GameClient.h"
 
-#ifdef SAGE_USE_NGMP
-#include "GameNetwork/GeneralsOnline/OnlineServices_Manager.h"
-#endif
+#include "GeneralsX/Online/OnlineLifecycle.h"
 #include "GameClient/Keyboard.h"
 #include "GameClient/Shell.h"
 #include "GameClient/GameText.h"
@@ -275,9 +273,7 @@ GameEngine::~GameEngine()
 	TheGameResultsQueue->endThreads();
 #endif
 
-#ifdef SAGE_USE_NGMP
-	NGMP_OnlineServicesManager::getInstance().shutdown();
-#endif
+	GeneralsX::Online::shutdownOnlineServices();
 
 	// TheSuperHackers @fix helmutbuhler 03/06/2025
 	// Reset all subsystems before deletion to prevent crashing due to cross dependencies.
@@ -704,12 +700,7 @@ void GameEngine::init()
 		initSubsystem(TheUpgradeCenter,"TheUpgradeCenter", MSGNEW("GameEngineSubsystem") UpgradeCenter, &xferCRC, "Data\\INI\\Default\\Upgrade", "Data\\INI\\Upgrade");
 		initSubsystem(TheGameClient,"TheGameClient", createGameClient(), nullptr);
 
-#ifdef SAGE_USE_NGMP
-		if (!TheGlobalData->m_headless)
-		{
-			NGMP_OnlineServicesManager::getInstance().init();
-		}
-#endif
+		GeneralsX::Online::initOnlineServices(TheGlobalData->m_headless != FALSE);
 
 
 	#ifdef DUMP_PERF_STATS///////////////////////////////////////////////////////////////////////////
@@ -1043,14 +1034,7 @@ void GameEngine::update()
 				TheNetwork->UPDATE();
 			}
 
-#ifdef SAGE_USE_NGMP
-			if (!TheGlobalData->m_headless)
-			{
-				NGMP_OnlineServicesManager::getInstance().update();
-				void GXQAOnlineUpdate();
-				GXQAOnlineUpdate();
-			}
-#endif
+			GeneralsX::Online::updateOnlineServices(TheGlobalData->m_headless != FALSE);
 		}
 
 		// TheSuperHackers @info Ignores frozen time because the script engine needs updating in the logic update regardless.
